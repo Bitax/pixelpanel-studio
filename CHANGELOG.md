@@ -2,6 +2,11 @@
 
 All notable changes to PixelPanel Studio. *Deutsch weiter unten.*
 
+## 3.6
+
+### Fixed
+- **Panel stayed dark:** after switching **Display** off in Home Assistant, the panel did not come back on when switched on again (only after a restart). The same happened after quiet hours set to “Off”. The panel now shows black instead of brightness 0 and lights up again immediately
+
 ## 3.5 – night mode
 
 ### New
@@ -75,6 +80,10 @@ Internal test versions (not published).
 ---
 
 ## Deutsch
+
+### 3.6
+
+- **Behoben: Panel blieb dunkel** – nach „Anzeige“ aus in Home Assistant ging das Panel beim Wiedereinschalten nicht mehr an (erst nach einem Neustart). Dasselbe nach einer Ruhezeit mit „Aus“. Das Panel zeigt jetzt Schwarz statt Helligkeit 0 und geht sofort wieder an
 
 ### 3.5 – Nachtmodus
 

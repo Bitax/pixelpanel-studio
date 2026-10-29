@@ -2304,7 +2304,10 @@ int qc = id(q_cap);
 int want = (id(disp_on).state && qc > 0) ? std::max(1, std::min(std::min((int) id(bright).state, cap), qc)) : 0;
 static int cur = -1, applied = -1;
 if (cur < 0 || want < cur) cur = want; else if (want > cur) cur = std::min(want, cur + 8);
-if (cur != applied) {{ applied = cur; id(matrix).set_brightness(cur); }}
+// dunkel = schwarz zeichnen; Helligkeit nie 0, sonst ruft ESPHome das Zeichnen nicht mehr auf und das Panel geht nicht wieder an
+if (cur == 0) it.fill(Color(0, 0, 0));
+int hw_b = std::max(1, cur);
+if (hw_b != applied) {{ applied = hw_b; id(matrix).set_brightness(hw_b); }}
 """
     bd = hwboards.BOARDS[hwboards.board_of(s)]
     if bd["preset"]:

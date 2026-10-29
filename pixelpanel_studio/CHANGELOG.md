@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.6
+
+- **Fix:** the panel now comes back on after switching **Display** off (or after quiet hours “Off”) – before, it stayed dark until a restart
+
 ## 3.5 – night mode
 
 - **Night mode:** quiet hours can now be “Night” – dimmed and everything in red
@@ -49,6 +53,10 @@
 ---
 
 ## Deutsch
+
+### 3.6
+
+- **Behoben:** Das Panel geht nach „Anzeige“ aus (oder Ruhezeit „Aus“) wieder an – vorher blieb es bis zum Neustart dunkel
 
 ### 3.5 – Nachtmodus
 
