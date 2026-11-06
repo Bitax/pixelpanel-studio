@@ -41,7 +41,7 @@ immediately while you type the values.
 than the power supply can safely deliver. Text pages usually stay at full brightness, large bright areas get dimmed slightly.
 The list **“Maximum brightness per page”** shows this for each of your pages. The preview shows the estimated current, and ⚡ when dimming.
 
-The power supply value can be changed live – also in Home Assistant as “Power supply current”.
+The power supply value can be changed live – also in Home Assistant as “Power supply current”. While the Studio is running it keeps this value on the panel in line with your Studio setting.
 
 ## Brightness
 

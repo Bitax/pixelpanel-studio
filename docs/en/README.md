@@ -5,7 +5,7 @@
 1. [Setup](01-setup.md) – PC version, Home Assistant app, first upload
 2. [Hardware & wiring](02-hardware-wiring.md) – boards, HUB75 connector, pins
 3. [Panel & power](03-panel-power.md) – size, several modules, rotation, power supply
-4. [Pages](04-pages.md) – Clock, Weather, Value, Entity, List, Timer, Scrolling text, Calendar, Chart, Stack
+4. [Pages](04-pages.md) – Clock, Weather, Value, Entity, List, Timer, Media player, Scrolling text, Calendar, Chart, Stack
 5. [Conditions](05-conditions.md) – show and hide pages automatically
 6. [Quiet hours & evening dimming](06-quiet-hours.md)
 7. [Animation & text too long](07-animation-text-too-long.md)

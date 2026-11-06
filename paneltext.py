@@ -5,10 +5,10 @@ PANEL_TEXT = {
     "de": {
         "wd": ["SO", "MO", "DI", "MI", "DO", "FR", "SA"],
         "months": None,  # Datum als 11.10.
-        "done": "FERTIG", "end": "ENDE", "pause": "PAUSE",
+        "done": "FERTIG", "end": "ENDE", "pause": "PAUSE", "idle": "KEINE MUSIK",
         "dec": ",", "thou": ".",  # 1.234,5
         "ha": {"display": "Anzeige", "quiet": "Ruhezeit", "night": "Nachtmodus", "bright": "Helligkeit", "psu": "Netzteil Strom", "next": "Nächste Seite",
-               "show": "{} anzeigen", "dur": "{} Dauer", "thr": "{} Schwelle", "page": "Seite {}"},
+               "show": "{} anzeigen", "dur": "{} Dauer", "thr": "{} Schwelle", "page": "Seite {}", "cover": "{} Coverfarbe"},
         "today": "HEUTE", "tomorrow": "MORGEN", "now": "JETZT", "noevents": "KEINE TERMINE", "until": "BIS", "nodata": "KEINE DATEN",
         "words": {
             "on": "AN", "off": "AUS", "open": "AUF", "closed": "ZU", "opening": "AUF..", "closing": "ZU..",
@@ -27,10 +27,10 @@ PANEL_TEXT = {
     "en": {
         "wd": ["SU", "MO", "TU", "WE", "TH", "FR", "SA"],
         "months": ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"],  # Datum als 11 OCT
-        "done": "DONE", "end": "END", "pause": "PAUSE",
+        "done": "DONE", "end": "END", "pause": "PAUSE", "idle": "NO MUSIC",
         "dec": ".", "thou": ",",  # 1,234.5
         "ha": {"display": "Display", "quiet": "Quiet hours", "night": "Night mode", "bright": "Brightness", "psu": "Power supply current", "next": "Next page",
-               "show": "{} visible", "dur": "{} duration", "thr": "{} threshold", "page": "Page {}"},
+               "show": "{} visible", "dur": "{} duration", "thr": "{} threshold", "page": "Page {}", "cover": "{} cover colour"},
         "today": "TODAY", "tomorrow": "TMRW", "now": "NOW", "noevents": "NO EVENTS", "until": "TO", "nodata": "NO DATA",
         "words": {
             "on": "ON", "off": "OFF", "open": "OPEN", "closed": "CLOSED", "opening": "OPEN..", "closing": "CLOSE..",

@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.7 – media player
+
+- **Media player page:** title, artist and play time from Spotify & co. in five animated styles (Classic, Ambient, Vinyl, Neon frame, Stardust) – appears as soon as music plays, accent colour also from the album cover
+- **Fix:** night mode keeps the light and dark parts of icons (the white ₿ is visible again)
+- **Fix:** the panel's power supply current now stays in line with the value set in the Studio
+
 ## 3.6
 
 - **Fix:** the panel now comes back on after switching **Display** off (or after quiet hours “Off”) – before, it stayed dark until a restart

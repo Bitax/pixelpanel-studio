@@ -184,6 +184,7 @@ select.field { padding-right: 24px; }
 .seg { display: inline-flex; background: var(--fill); border-radius: 8px; padding: 2px; }
 .seg button { border: 0; background: none; padding: 4px 12px; border-radius: 6px; font-size: 12.5px; }
 .seg button.on { background: var(--card); box-shadow: 0 1px 3px rgba(0,0,0,.15); font-weight: 550; }
+.seg.wrap { flex-wrap: wrap; }
 input[type="color"] { width: 30px; height: 24px; border: 0; padding: 0; background: none; border-radius: 6px; cursor: pointer; }
 input[type="color"]::-webkit-color-swatch-wrapper { padding: 0; }
 input[type="color"]::-webkit-color-swatch { border: 1px solid var(--sep); border-radius: 6px; }

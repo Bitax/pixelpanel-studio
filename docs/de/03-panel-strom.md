@@ -44,7 +44,7 @@ sonst mehr ziehen würde, als das Netzteil sicher liefert. Text-Seiten bleiben m
 große helle Flächen werden leicht gedimmt. Die Liste **„Höchste Helligkeit je Seite“** zeigt das für jede deiner Seiten.
 In der Vorschau steht der geschätzte Strom, bei Dimmung zusätzlich ⚡.
 
-Der Netzteil-Wert ist live änderbar – auch in Home Assistant als „Netzteil Strom“.
+Der Netzteil-Wert ist live änderbar – auch in Home Assistant als „Netzteil Strom“. Solange das Studio läuft, hält es diesen Wert im Panel auf deiner Einstellung im Studio.
 
 ## Helligkeit
 

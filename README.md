@@ -12,7 +12,7 @@ see a pixel-exact live preview and push it to the panel via ESPHome. *Deutsch: [
 
 ## Features
 
-- **10 page types:** Clock (digital/analog), Weather, Value, Entity, List, Timer, Scrolling text, Calendar, Chart, Stack (several contents at once)
+- **11 page types:** Clock (digital/analog), Weather, Value, Entity, List, Timer, Media player (5 animated styles), Scrolling text, Calendar, Chart, Stack (several contents at once)
 - **Any Home Assistant entity** – values update live on the panel
 - **Pixel-exact preview** – what you see is exactly what the panel shows
 - **Conditions** – show pages only when something is true (door open, price low …), checked by the panel itself

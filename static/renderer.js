@@ -317,6 +317,36 @@
       const dm = timerDoneMs(o);
       return mem.rem > 0 || (dm > 0 && mem.done !== 0 && ((now + 1 - mem.done) >>> 0) < dm);
     }
+    // ---- Mediaplayer (3.7, spiegelt media_step_cpp in yaml_gen.py): Zustand, Position und Länge im 1-s-Takt
+    // mem: { st, p0, t0, du, ps, af, ao } – Zeiten in ms wie millis() auf dem ESP
+    function mediaStep(mem, o, get, now, epoch) {
+      Object.assign(mem, Object.assign({ st: 0, p0: 0, t0: 0, du: 0, ps: 0, af: 0, ao: 0, lp: null, lu: null, ls: -1 }, mem));
+      const s = get(o.entity, null), P = get(o.entity, "media_position"), U = get(o.entity, "media_position_updated_at"), D = get(o.entity, "media_duration");
+      const stt = s === "playing" ? 1 : s === "paused" ? 2 : 0;
+      if (P !== mem.lp || U !== mem.lu || stt !== mem.ls) {
+        mem.lp = P; mem.lu = U; mem.ls = stt;
+        const pf = isNumT(P) ? Math.fround(parseFloat(P)) : 0;
+        let pms = Math.trunc(Math.fround(pf * 1000)) | 0;
+        const e = epoch == null ? null : isoEpoch(U);
+        if (stt === 1 && e != null) { const d = epoch - e; if (d > 0 && d < 86400) pms = (pms + d * 1000) | 0; }
+        mem.p0 = pms; mem.t0 = now >>> 0;
+      }
+      const df = isNumT(D) ? Math.fround(parseFloat(D)) : 0;
+      mem.du = df > 0 ? Math.trunc(Math.fround(df * 1000)) | 0 : 0;
+      const prev = mem.st;
+      if (stt === 2 && prev === 1) mem.ps = (now + 1) >>> 0; else if (stt !== 2) mem.ps = 0;
+      if (prev === 1 && stt !== 1) mem.af = (now - mem.ao) >>> 0;
+      if (prev !== 1 && stt === 1) mem.ao = (now - mem.af) >>> 0;
+      mem.st = stt;
+      return mem;
+    }
+    const mediaPauseMs = (o) => Math.max(0, Math.min(240, parseInt(o.pause_minutes ?? 2, 10) || 0)) * 60000;
+    function mediaVisible(mem, o, now) {
+      if (o.only_playing === false) return true;
+      if (!mem) return false;
+      const pm = mediaPauseMs(o);
+      return mem.st === 1 || (pm > 0 && mem.ps !== 0 && ((now + 1 - mem.ps) >>> 0) < pm);
+    }
     // Leistung & Speicher – spiegelt hw_plan in geometry.py
     const bufferKb = (px, bits, dbl) => px * (G.bppb || 1.75) * bits * (dbl ? 2 : 1) / 1024;
     function hwPlan(chip, px, style, nEnt = 0) {
@@ -422,7 +452,8 @@
     }
     const weekSec = (t) => ((t.getDay() + 6) % 7) * 86400 + t.getHours() * 3600 + t.getMinutes() * 60 + t.getSeconds();
 
-    return { Geom, powerCfg, brightnessCap, needAmps, chainInfo, allowed, rotate, condTrue, BU, timerStep, timerVisible, isoEpoch, hms, hwPlan, quietCfg, quietEval, quietPages, weekSec, timerFocus };
+    return { Geom, powerCfg, brightnessCap, needAmps, chainInfo, allowed, rotate, condTrue, BU, timerStep, timerVisible, isoEpoch, hms, hwPlan, quietCfg, quietEval, quietPages, weekSec, timerFocus,
+      mediaStep, mediaVisible };
   }
 
   // ================================================================ Renderer
@@ -478,7 +509,7 @@
         if (X + w > s.GX1) w = s.GX1 - X;
         if (Y + h > s.GY1) h = s.GY1 - Y;
         if (w <= 0 || h <= 0) return;
-        if (s.night) { const m = Math.max(c[0], c[1], c[2]); c = [m, 0, 0]; }
+        if (s.night) { const m = Math.max(c[0], c[1], c[2]); c = [s.icn ? Math.trunc((m + Math.min(c[0], c[1], c[2])) / 2) : m, 0, 0]; }
         if (s.AL < 255) c = [Math.trunc(c[0] * s.AL / 255), Math.trunc(c[1] * s.AL / 255), Math.trunc(c[2] * s.AL / 255)];
         for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
           const XX = X + i, YY = Y + j;
@@ -546,6 +577,7 @@
         const rows = icons[name];
         if (!rows) return;
         const pal = palMap[name];
+        s.icn = true;  // 3.7: Nachtmodus – Icons behalten Hell-Dunkel-Unterschiede (wie ICN in yaml_gen.py)
         rows.forEach((row, y) => {
           const ya = y0 + P(y, q), hh = P(y + 1, q) - P(y, q);
           if (hh <= 0) return;
@@ -554,6 +586,7 @@
             if (c) s.FR(x0 + P(x, q), ya, P(x + 1, q) - P(x, q), hh, c);
           });
         });
+        s.icn = false;
       };
       s.P = P;
       s.fit = (t, room, sc) => { t = String(t); while (t.length && s.tw(t, sc) > room) t = t.slice(0, -1); return t; };
@@ -940,6 +973,132 @@
     };
     const iconOf = (o) => { const v = toInt(o.icon_scale, 0); return v <= 0 ? 0 : Math.max(2, Math.min(16, v)); };
     const placeOf = (o) => [Math.max(0, Math.min(2, toInt(o.valign ?? 1, 1))), Math.max(0, Math.min(2, toInt(o.halign ?? 1, 1)))];
+
+    // ---- Mediaplayer (3.7) – wie MEDIA_CPP / page_media in yaml_gen.py
+    const MEDIA_STYLES = ["classic", "ambient", "vinyl", "neon", "stars"];
+    const MEDIA_ACCENT = { classic: "#30d158", ambient: "#bf5af2", vinyl: "#ff9f0a", neon: "#ff375f", stars: "#64d2ff" };
+    const mediaStyle = (o) => (MEDIA_STYLES.includes(o.style) ? o.style : "classic");
+    const mediaCmode = (o) => (["style", "custom", "cover"].includes(o.color_mode) ? o.color_mode : "style");
+    const mediaAccent = (o) => (mediaCmode(o) === "custom" && /^#?[0-9a-fA-F]{6}$/.test(String(o.accent || "")) ? o.accent : MEDIA_ACCENT[mediaStyle(o)]);
+    const RH = (i, sd) => {
+      let x = (Math.imul(i, 2654435761) ^ Math.imul(sd, 2246822519)) >>> 0;
+      x = (x ^ (x >>> 15)) >>> 0; x = Math.imul(x, 2246822507) >>> 0; x = (x ^ (x >>> 13)) >>> 0;
+      x = Math.imul(x, 3266489909) >>> 0; x = (x ^ (x >>> 16)) >>> 0;
+      return x;
+    };
+    const msc = (c, f) => [Math.trunc(c[0] * f / 255), Math.trunc(c[1] * f / 255), Math.trunc(c[2] * f / 255)];
+    const mtm = (ms) => { const t = Math.trunc(ms / 1000); return t >= 3600 ? `${Math.trunc(t / 3600)}:${pad(Math.trunc(t / 60) % 60)}:${pad(t % 60)}` : `${Math.trunc(t / 60)}:${pad(t % 60)}`; };
+    function mediaDraw(s, sty, ti, ar, st, cur, dms, acc, main, am, idle, pause) {
+      const tr = Math.trunc;
+      const mline = (x, y, w, q, c, t) => {
+        if (!t || w <= 0) return;
+        const ww = s.tw1(t, q);
+        if (ww <= w) { s.tx(x + tr((w - ww) / 2), y, q, c, 0, t); return; }
+        s.long = true;
+        if (s.ovf === 0) s.scr(x, y, w, q, c, t, s.scrTick);
+        else s.tx(x, y, q, c, 0, s.fit(t, w + 1, q));
+      };
+      const mblock = (x, y0, w, h, ti, ar, cur, dms, acc, main, bar, ctl, play) => {
+        let A = !!ar, B = bar && dms > 0, K = ctl;
+        const qa = h >= 44 ? 4 : 3;
+        const H = (q) => { let v = s.TH(q); if (A) v += 2 + s.TH(qa); if (B) v += 8 + s.TH(3); if (K) v += 14; return v; };
+        if (H(4) > h) K = false;
+        if (H(4) > h) B = false;
+        if (H(4) > h) A = false;
+        let qt = 4;
+        for (const q of [8, 6, 4]) if (s.tw1(ti, q) <= w && H(q) <= h) { qt = q; break; }
+        let y = y0 + tr((h - H(qt)) / 2);
+        mline(x, y, w, qt, main, ti);
+        y += s.TH(qt);
+        if (A) { y += 2; mline(x, y, w, qa, GREY, ar); y += s.TH(qa); }
+        if (B) {
+          y += 4;
+          s.FR(x, y, w, 2, TRACK);
+          const pm = tr(cur * 1000 / dms);
+          s.FR(x, y, tr(w * pm / 1000), 2, play ? acc : GREY);
+          y += 4;
+          const a = mtm(cur), b = mtm(dms);
+          s.tx(x, y, 3, [120, 120, 124], 0, a);
+          s.tx(x + w - s.tw1(b, 3), y, 3, [120, 120, 124], 0, b);
+          y += s.TH(3);
+        }
+        if (K) {
+          y += 5;
+          const L = x + tr((w - 29) / 2), sc = msc(main, 180);
+          s.FR(L, y, 1, 9, sc);
+          for (let q = 0; q < 5; q++) s.FR(L + 1 + q, y + 4 - q, 1, 2 * q + 1, sc);
+          if (play) { s.FR(L + 12, y, 2, 9, acc); s.FR(L + 15, y, 2, 9, acc); }
+          else for (let q = 0; q < 5; q++) s.FR(L + 12 + q, y + q, 1, 9 - 2 * q, acc);
+          for (let q = 0; q < 5; q++) s.FR(L + 23 + q, y + q, 1, 9 - 2 * q, sc);
+          s.FR(L + 28, y, 1, 9, sc);
+        }
+      };
+      const medge = (cur, dms, acc, play) => {
+        if (dms <= 0) return;
+        s.FR(2, s.DH - 2, s.DW - 4, 1, msc(acc, 90));
+        s.FR(2, s.DH - 2, tr((s.DW - 4) * cur / dms), 1, play ? acc : GREY);
+      };
+      if (st === 0 || !ti) { ti = idle; ar = ""; st = 0; }
+      else if (st === 2 && sty !== 0) ar = pause;
+      const play = st === 1, on = st !== 0, DW = s.DW, DH = s.DH;
+      if (sty === 0) { mblock(2, 2, DW - 4, DH - 4, ti, ar, cur, dms, acc, main, on, on, play); return; }
+      if (sty === 1) {
+        let t = Math.trunc(am / 12) % 512; t = t < 256 ? t : 511 - t;
+        for (let y = 0; y < DH; y++) s.FR(0, y, DW, 1, msc(acc, 60 - tr(40 * y / Math.max(1, DH - 1)) + tr(t * 20 / 255)));
+        mblock(2, 2, DW - 4, DH - 6, ti, ar, cur, dms, acc, main, false, false, play);
+        if (on) medge(cur, dms, acc, play);
+        return;
+      }
+      if (sty === 2) {
+        const wide = DW >= DH + 24;
+        let R, ccx, ccy, bx, by, bw, bh;
+        if (wide) { const D = Math.min(DH - 4, tr(DW / 2)); R = tr((D - 1) / 2); ccx = 2 + R; ccy = tr(DH / 2); bx = 2 + 2 * R + 1 + 4; by = 2; bw = DW - 2 - bx; bh = DH - 4; }
+        else { const D = Math.min(DW - 4, tr(DH / 2)); R = tr((D - 1) / 2); ccx = tr(DW / 2); ccy = 2 + R; bx = 2; by = 2 + 2 * R + 1 + 2; bw = DW - 4; bh = DH - by - 2; }
+        const k = Math.trunc(am / 40) % 60, ux = SIN60[k], uy = SIN60[(k + 15) % 60];
+        const Rl = Math.max(2, tr(R * 3 / 10)), R2 = R * R + R;
+        for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) {
+          const d2 = dx * dx + dy * dy;
+          if (d2 > R2 || d2 <= 1) continue;
+          let r = 0; while ((r + 1) * (r + 1) <= d2) r++;
+          const cr = dx * uy - dy * ux;
+          let c;
+          if (r <= Rl) c = cr >= 0 ? acc : msc(acc, 128);
+          else if (r >= R) c = [75, 75, 80];
+          else if (cr * cr <= 117000 * d2) c = [140, 140, 146];
+          else if (r % 3 === 0) c = [72, 72, 78];
+          else c = [44, 44, 48];
+          s.FR(ccx + dx, ccy + dy, 1, 1, c);
+        }
+        if (wide && R >= 10) { s.LN(ccx + R, ccy - R, ccx + tr(R / 3), ccy - tr(R / 6), [170, 170, 176]); s.FR(ccx + tr(R / 3) - 1, ccy - tr(R / 6) - 1, 3, 3, [200, 200, 206]); }
+        mblock(bx, by, bw, bh, ti, ar, cur, dms, acc, main, on, false, play);
+        return;
+      }
+      if (sty === 3) {
+        const Pm = 2 * DW + 2 * DH - 4;
+        const per = (i) => (i < DW ? [i, 0] : i < DW + DH - 1 ? [DW - 1, i - DW + 1] : i < 2 * DW + DH - 2 ? [DW - 2 - (i - (DW + DH - 1)), DH - 1] : [0, DH - 2 - (i - (2 * DW + DH - 2))]);
+        const base = msc(acc, 32);
+        for (let i = 0; i < Pm; i++) { const [px, py] = per(i); s.FR(px, py, 1, 1, base); }
+        const L = Math.min(tr(Pm / 4), 48);
+        for (let s2 = 0; s2 < 2; s2++) {
+          const h0 = Math.trunc(am / 15) % Pm + s2 * tr(Pm / 2);
+          for (let k = 0; k < L; k++) { const [px, py] = per(((h0 - k) % Pm + Pm) % Pm); s.FR(px, py, 1, 1, msc(acc, tr(255 * (L - k) / L))); }
+        }
+        mblock(3, 3, DW - 6, DH - 6, ti, ar, cur, dms, acc, main, on, false, play);
+        return;
+      }
+      const N = Math.min(60, tr(DW * DH / 80)), per = DH * 4000;
+      for (let i = 0; i < N; i++) {
+        const x0 = RH(i, 1) % DW, y0 = RH(i, 2) % DH, v = 2 + RH(i, 3) % 6;
+        const ph = (am * v) % per;
+        const y = tr(((((y0 * 4000 - ph) % per) + per) % per) / 4000);
+        const t = ((Math.trunc(am / 6) + RH(i, 4)) >>> 0) % 512;
+        const b = t < 256 ? t : 511 - t, kd = RH(i, 5) % 3;
+        const c = kd === 0 ? acc : kd === 1 ? [255, 230, 170] : [170, 200, 255];
+        s.FR(x0, y, 1, 1, msc(c, 30 + tr(b * 170 / 255)));
+      }
+      mblock(2, 2, DW - 4, DH - 6, ti, ar, cur, dms, acc, main, false, false, play);
+      if (on) medge(cur, dms, acc, play);
+    }
     const layArgs = (o) => [sizeOf(o), iconOf(o), ...placeOf(o)];
     const pages = {
       clock(s, o, ctx) {
@@ -1254,6 +1413,26 @@
           }
         }
         return info;
+      },
+      media(s, o, ctx) {
+        // ctx.media[tkey]: Zustand wie die Globals auf dem ESP (Vorschau-Beispiel: mit ti/ar)
+        const M = (ctx.media && ctx.media[ctx.tkey]) || { st: 0, p0: 0, t0: 0, du: 0, af: 0, ao: 0 };
+        const ms = s.ms;
+        const ti = M.ti !== undefined ? M.ti : ascRT(attrStr(ctx.states, o.entity, "media_title"));
+        const ar = M.ar !== undefined ? M.ar : ascRT(attrStr(ctx.states, o.entity, "media_artist"));
+        const st = M.st;
+        const am = st === 1 ? ((ms - M.ao) >>> 0) : M.af;
+        const dms = M.du;
+        let cur = M.p0 + (st === 1 ? Math.max(0, ms - M.t0) : 0);
+        if (dms > 0 && cur > dms) cur = dms;
+        if (cur < 0) cur = 0;
+        let acc = hex(mediaAccent(o));
+        if (mediaCmode(o) === "cover") {
+          const cv = ctx.mediaColors && ctx.mediaColors[o.entity];
+          if (typeof cv === "number" && cv >= 0) acc = [(cv >> 16) & 255, (cv >> 8) & 255, cv & 255];
+        }
+        s.anim = true;
+        mediaDraw(s, MEDIA_STYLES.indexOf(mediaStyle(o)), ti, ar, st, cur, dms, acc, hex(o.color || "#ffffff"), am, asciiText(T.idle || "KEINE MUSIK"), asciiText(T.pause || "PAUSE"));
       },
       stack(s, o, ctx) {
         const rects = ctx.geom && ctx.geom.stackRects(o.layout);

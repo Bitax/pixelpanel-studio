@@ -1,12 +1,12 @@
 FROM ghcr.io/home-assistant/base:latest
 
-ARG PIXELPANEL_VERSION=3.6
+ARG PIXELPANEL_VERSION=3.7
 
-# Python + the small web-server dependencies (ESPHome itself is NOT installed:
+# Python + the small web-server dependencies (Pillow: cover colour for the media player page) (ESPHome itself is NOT installed:
 # firmware is compiled by the ESPHome app in Home Assistant)
 RUN apk add --no-cache python3 py3-pip \
  && python3 -m venv /opt/venv \
- && /opt/venv/bin/pip install --no-cache-dir "fastapi>=0.110" "uvicorn>=0.29" "aiohttp>=3.9"
+ && /opt/venv/bin/pip install --no-cache-dir "fastapi>=0.110" "uvicorn>=0.29" "aiohttp>=3.9" "pillow>=10"
 
 # Program files of the matching release
 ADD https://github.com/Bitax/pixelpanel-studio/archive/refs/tags/v${PIXELPANEL_VERSION}.tar.gz /tmp/src.tar.gz
@@ -26,6 +26,6 @@ ENTRYPOINT [ "/opt/venv/bin/python", "server.py", "--no-browser" ]
 CMD [ ]
 
 LABEL \
-  io.hass.version="3.6" \
+  io.hass.version="3.7" \
   io.hass.type="app" \
   io.hass.arch="aarch64|amd64"

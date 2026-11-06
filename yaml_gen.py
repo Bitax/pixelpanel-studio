@@ -123,6 +123,9 @@ int TX = 0, TY = 0, GX0 = 0, GY0 = 0, GX1 = 4096, GY1 = 4096, AL = 255;
 uint32_t ACC = 0;
 // Nachtmodus: jede Farbe wird zu Rot in derselben Helligkeit (hellster Farbanteil)
 const bool NIGHT = id(q_night);
+// 3.7: Icons behalten nachts ihre Hell-Dunkel-Unterschiede (Mittelwert aus hellstem und dunkelstem Anteil),
+// sonst würden z. B. das weiße ₿ und die orange Münze gleich rot
+bool ICN = false;
 Color ICOL = Color(10, 132, 255);  // frei wählbare Icon-Farbe (Palette "C")
 auto FR = [&](int x, int y, int w, int h, Color c) {
 if (x < 0) { w += x; x = 0; }
@@ -136,7 +139,7 @@ if (Y < GY0) { h -= GY0 - Y; Y = GY0; }
 if (X + w > GX1) w = GX1 - X;
 if (Y + h > GY1) h = GY1 - Y;
 if (w <= 0 || h <= 0) return;
-if (NIGHT) c = Color(std::max(c.r, std::max(c.g, c.b)), 0, 0);
+if (NIGHT) { int mx = std::max(c.r, std::max(c.g, c.b)); c = Color(ICN ? (mx + std::min(c.r, std::min(c.g, c.b))) / 2 : mx, 0, 0); }
 if (AL < 255) c = Color(c.r * AL / 255, c.g * AL / 255, c.b * AL / 255);
 it.filled_rectangle(X, Y, w, h, c);
 ACC += (uint32_t) (c.r + c.g + c.b) * w * h;
@@ -209,6 +212,7 @@ c0 += FW[i];
 };
 // pal != nullptr: eigenes Icon – jedes Zeichen (a–z, A–Z) ist ein Index in die Farbtabelle
 auto draw_icon = [&](const char* const* rows, int h, int x0, int y0, int q, const uint32_t* pal) {
+ICN = true;
 for (int y = 0; y < h; y++) {
 int ya = y0 + P(y, q), hh = P(y + 1, q) - P(y, q);
 if (hh <= 0) continue;
@@ -229,6 +233,7 @@ default: break;
 }
 }
 }
+ICN = false;
 };
 // Zahl erkennen (gleiche Regeln wie die Vorschau)
 auto is_num = [](const std::string& s) -> bool {
@@ -853,6 +858,7 @@ class Ctx:
         self.lang = "de"  # Sprache auf dem Panel
         self.time12 = False  # Uhrzeit-Format (Einstellungen → Allgemein → Zeit)
         self.charts = []  # (cid, Sekunden pro Balken, sensor-ausdruck) – Verlauf, im ESP aufgezeichnet
+        self.medias = []  # (mid, options, {rolle: sensor-ausdruck}) – Mediaplayer (3.7)
 
     def sensor(self, sid, entity, attribute=None):
         # Sicherheit: nur gültige Namen landen in der Firmware-Datei (kein Einschleusen von YAML/C++)
@@ -874,6 +880,16 @@ class Ctx:
             src["dur"] = self.sensor(f"{tid}_d", ent, "duration")
         self.timers.append((tid, {**o, "mode": mode}, src))
         return tid
+
+    def media(self, mid, o):
+        """Mediaplayer anmelden: das 1-s-Intervall merkt sich Zustand und Position, die Seite rechnet nur weiter."""
+        ent = o.get("entity")
+        # Sensoren heißen {mid}_h…, die Globals {mid}_st/_p0/_du … – nie dieselben Namen
+        src = {"s": self.sensor(f"{mid}_hs", ent)}
+        for k, attr in MEDIA_ATTRS:
+            src[k] = self.sensor(f"{mid}_h{k}", ent, attr)
+        self.medias.append((mid, o, src))
+        return mid, src
 
     def chart(self, cid, secs, expr):
         self.charts.append((cid, secs, expr))
@@ -1324,6 +1340,234 @@ id({tid}_pz) = pz && r > 0;
 """
 
 
+# ---------------------------------------------------------------- Mediaplayer (3.7)
+# Titel, Interpret und Spielzeit aus einem media_player – fünf animierte Stile.
+# Das Panel zählt die Spielzeit selbst weiter (HA schickt die Position nur bei Änderungen).
+MEDIA_STYLES = ("classic", "ambient", "vinyl", "neon", "stars")
+MEDIA_ACCENT = {"classic": "#30d158", "ambient": "#bf5af2", "vinyl": "#ff9f0a", "neon": "#ff375f", "stars": "#64d2ff"}
+MEDIA_COLOR_MODES = ("style", "custom", "cover")
+MEDIA_ATTRS = (("ti", "media_title"), ("ar", "media_artist"), ("po", "media_position"),
+               ("pu", "media_position_updated_at"), ("du", "media_duration"))
+
+
+def media_style(o):
+    return o.get("style") if o.get("style") in MEDIA_STYLES else "classic"
+
+
+def media_cmode(o):
+    return o.get("color_mode") if o.get("color_mode") in MEDIA_COLOR_MODES else "style"
+
+
+def media_accent(o):
+    """Akzentfarbe: Standard des Stils oder die eigene Farbe (beim Cover die Farbe, solange noch keine da ist)."""
+    acc = str(o.get("accent") or "")
+    if media_cmode(o) == "custom" and re.fullmatch(r"#?[0-9a-fA-F]{6}", acc):
+        return acc
+    return MEDIA_ACCENT[media_style(o)]
+
+
+def media_pause_ms(o):
+    return max(0, min(240, _int(o.get("pause_minutes", 2), 2))) * 60000
+
+
+def page_media(p, cx, pid):
+    o = p["options"]
+    if not o.get("entity"):
+        raise GenError(f"Mediaplayer „{p.get('name')}“: bitte einen Mediaplayer (media_player.…) auswählen.")
+    if not str(o.get("entity")).startswith("media_player."):
+        raise GenError(f"Mediaplayer „{p.get('name')}“: die Entität muss ein Mediaplayer sein (media_player.…).")
+    m, src = cx.media(f"{pid}_m", o)
+    T = PANEL_TEXT[cx.lang]
+    cover = ""
+    if media_cmode(o) == "cover":
+        cover = f"{{ float cv = id({m}_cc).state; if (cv == cv && cv >= 0) {{ uint32_t v = (uint32_t) cv; acc = Color((v >> 16) & 255, (v >> 8) & 255, v & 255); }} }}"
+    return f"""
+    std::string ti = asc({src['ti']}), ar = asc({src['ar']});
+    int st = id({m}_st);
+    uint32_t am = st == 1 ? millis() - id({m}_ao) : id({m}_af);
+    int32_t dms = id({m}_du);
+    int32_t cur = id({m}_p0) + (st == 1 ? (int32_t) (millis() - id({m}_t0)) : 0);
+    if (dms > 0 && cur > dms) cur = dms;
+    if (cur < 0) cur = 0;
+    Color acc = {color(media_accent(o))};
+    {cover}
+    mpage({MEDIA_STYLES.index(media_style(o))}, ti, ar, st, cur, dms, acc, {color(o.get("color") or "#ffffff")}, am, {cstr(ascii_text(T["idle"]))}, {cstr(ascii_text(T["pause"]))});
+    """
+
+
+def media_step_cpp(mid, o, src):
+    """C++ für das 1-s-Intervall: Zustand, Position (mit Zeitstempel verrechnet) und Länge merken."""
+    return f"""
+{{
+std::string s = {src['s']}, P = {src['po']}, U = {src['pu']}, D = {src['du']};
+int stt = s == "playing" ? 1 : s == "paused" ? 2 : 0;
+static std::string lp, lu; static int ls = -1;
+if (P != lp || U != lu || stt != ls) {{
+lp = P; lu = U; ls = stt;
+float pf = is_num(P) ? strtof(P.c_str(), nullptr) : 0.0f;
+int32_t pms = (int32_t) (pf * 1000.0f);
+long e; auto tt = id(ha_time).now();
+if (stt == 1 && tt.is_valid() && iso_epoch(U, e)) {{ long d = (long) tt.timestamp - e; if (d > 0 && d < 86400) pms += (int32_t) d * 1000; }}
+id({mid}_p0) = pms; id({mid}_t0) = now;
+}}
+float df = is_num(D) ? strtof(D.c_str(), nullptr) : 0.0f;
+id({mid}_du) = df > 0 ? (int32_t) (df * 1000.0f) : 0;
+int prev = id({mid}_st);
+if (stt == 2 && prev == 1) id({mid}_ps) = now + 1; else if (stt != 2) id({mid}_ps) = 0;
+if (prev == 1 && stt != 1) id({mid}_af) = now - id({mid}_ao);
+if (prev != 1 && stt == 1) id({mid}_ao) = now - id({mid}_af);
+id({mid}_st) = stt;
+}}
+"""
+
+
+# Zeichnen – einmal pro Bild, nur wenn es Mediaplayer-Seiten gibt. Spiegelt pages.media in renderer.js.
+MEDIA_CPP = """
+// ---- Mediaplayer (3.7)
+static const int16_t MSN[60] = {@SIN@};
+auto RH = [](uint32_t i, uint32_t s) -> uint32_t {
+uint32_t x = (i * 2654435761u) ^ (s * 2246822519u);
+x ^= x >> 15; x *= 2246822507u; x ^= x >> 13; x *= 3266489909u; x ^= x >> 16;
+return x;
+};
+auto msc = [](Color c, int f) -> Color { return Color(c.r * f / 255, c.g * f / 255, c.b * f / 255); };
+auto mtm = [](int32_t ms) -> std::string {
+int s = (int) (ms / 1000);
+char b[16];
+if (s >= 3600) snprintf(b, sizeof(b), "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60);
+else snprintf(b, sizeof(b), "%d:%02d", s / 60, s % 60);
+return std::string(b);
+};
+// Textzeile: passt -> mittig, sonst Laufschrift (bzw. abgekürzt, je nach „Zu langer Text“)
+auto mline = [&](int x, int y, int w, int q, Color c, const std::string& t) {
+if (t.empty() || w <= 0) return;
+int ww = tw1(t.c_str(), q);
+if (ww <= w) { tx(x + (w - ww) / 2, y, q, c, 0, t.c_str()); return; }
+if (OVF == 0) scr(x, y, w, q, c, t.c_str(), STK);
+else tx(x, y, q, c, 0, fit(t, w + 1, q).c_str());
+};
+// Titel, Interpret, Balken mit Zeiten und Steuerung – so groß wie es passt, senkrecht mittig
+auto mblock = [&](int x, int y0, int w, int h, const std::string& ti, const std::string& ar, int32_t cur, int32_t dms,
+Color acc, Color main, bool bar, bool ctl, bool play) {
+bool A = !ar.empty(), B = bar && dms > 0, K = ctl;
+int qa = h >= 44 ? 4 : 3;
+auto H = [&](int q) -> int { int v = TH(q); if (A) v += 2 + TH(qa); if (B) v += 8 + TH(3); if (K) v += 14; return v; };
+if (H(4) > h) K = false;
+if (H(4) > h) B = false;
+if (H(4) > h) A = false;
+static const int QS[3] = {8, 6, 4};
+int qt = 4;
+for (int k = 0; k < 3; k++) if (tw1(ti.c_str(), QS[k]) <= w && H(QS[k]) <= h) { qt = QS[k]; break; }
+int y = y0 + (h - H(qt)) / 2;
+mline(x, y, w, qt, main, ti);
+y += TH(qt);
+if (A) { y += 2; mline(x, y, w, qa, Color(142, 142, 147), ar); y += TH(qa); }
+if (B) {
+y += 4;
+FR(x, y, w, 2, Color(38, 38, 40));
+int pm = (int) ((int64_t) cur * 1000 / dms);
+FR(x, y, w * pm / 1000, 2, play ? acc : Color(142, 142, 147));
+y += 4;
+std::string a = mtm(cur), b = mtm(dms);
+tx(x, y, 3, Color(120, 120, 124), 0, a.c_str());
+tx(x + w - tw1(b.c_str(), 3), y, 3, Color(120, 120, 124), 0, b.c_str());
+y += TH(3);
+}
+if (K) {
+y += 5;
+int L = x + (w - 29) / 2;
+Color sc = msc(main, 180);
+FR(L, y, 1, 9, sc);
+for (int q = 0; q < 5; q++) FR(L + 1 + q, y + 4 - q, 1, 2 * q + 1, sc);
+if (play) { FR(L + 12, y, 2, 9, acc); FR(L + 15, y, 2, 9, acc); }
+else for (int q = 0; q < 5; q++) FR(L + 12 + q, y + q, 1, 9 - 2 * q, acc);
+for (int q = 0; q < 5; q++) FR(L + 23 + q, y + q, 1, 9 - 2 * q, sc);
+FR(L + 28, y, 1, 9, sc);
+}
+};
+// dünner Fortschrittsbalken am unteren Rand (Ambient, Sternenstaub)
+auto medge = [&](int32_t cur, int32_t dms, Color acc, bool play) {
+if (dms <= 0) return;
+FR(2, DH - 2, DW - 4, 1, msc(acc, 90));
+FR(2, DH - 2, (int) ((int64_t) (DW - 4) * cur / dms), 1, play ? acc : Color(142, 142, 147));
+};
+auto mpage = [&](int sty, const std::string& ti0, const std::string& ar0, int st, int32_t cur, int32_t dms, Color acc, Color main,
+uint32_t am, const char* idle, const char* pause) {
+std::string ti = ti0, ar = ar0;
+if (st == 0 || ti.empty()) { ti = idle; ar = ""; st = 0; }
+else if (st == 2 && sty != 0) ar = pause;
+bool play = st == 1, on = st != 0;
+if (sty == 0) { mblock(2, 2, DW - 4, DH - 4, ti, ar, cur, dms, acc, main, on, on, play); return; }
+if (sty == 1) {
+int tr = (int) ((am / 12u) % 512u); tr = tr < 256 ? tr : 511 - tr;
+for (int y = 0; y < DH; y++) FR(0, y, DW, 1, msc(acc, 60 - 40 * y / std::max(1, DH - 1) + tr * 20 / 255));
+mblock(2, 2, DW - 4, DH - 6, ti, ar, cur, dms, acc, main, false, false, play);
+if (on) medge(cur, dms, acc, play);
+return;
+}
+if (sty == 2) {
+bool wide = DW >= DH + 24;
+int R, ccx, ccy, bx, by, bw, bh;
+if (wide) { int D = std::min(DH - 4, DW / 2); R = (D - 1) / 2; ccx = 2 + R; ccy = DH / 2; bx = 2 + 2 * R + 1 + 4; by = 2; bw = DW - 2 - bx; bh = DH - 4; }
+else { int D = std::min(DW - 4, DH / 2); R = (D - 1) / 2; ccx = DW / 2; ccy = 2 + R; bx = 2; by = 2 + 2 * R + 1 + 2; bw = DW - 4; bh = DH - by - 2; }
+int k = (int) ((am / 40u) % 60u);
+int ux = MSN[k], uy = MSN[(k + 15) % 60];
+int Rl = std::max(2, R * 3 / 10);
+int64_t R2 = (int64_t) R * R + R;
+for (int dy = -R; dy <= R; dy++) for (int dx = -R; dx <= R; dx++) {
+int64_t d2 = (int64_t) dx * dx + (int64_t) dy * dy;
+if (d2 > R2 || d2 <= 1) continue;
+int r = 0; while ((int64_t) (r + 1) * (r + 1) <= d2) r++;
+int64_t cr = (int64_t) dx * uy - (int64_t) dy * ux;
+Color c;
+if (r <= Rl) c = cr >= 0 ? acc : msc(acc, 128);
+else if (r >= R) c = Color(75, 75, 80);
+else if (cr * cr <= 117000LL * d2) c = Color(140, 140, 146);
+else if (r % 3 == 0) c = Color(72, 72, 78);
+else c = Color(44, 44, 48);
+FR(ccx + dx, ccy + dy, 1, 1, c);
+}
+if (wide && R >= 10) { LN(ccx + R, ccy - R, ccx + R / 3, ccy - R / 6, Color(170, 170, 176)); FR(ccx + R / 3 - 1, ccy - R / 6 - 1, 3, 3, Color(200, 200, 206)); }
+mblock(bx, by, bw, bh, ti, ar, cur, dms, acc, main, on, false, play);
+return;
+}
+if (sty == 3) {
+int Pm = 2 * DW + 2 * DH - 4;
+auto per = [&](int i, int& px, int& py) {
+if (i < DW) { px = i; py = 0; }
+else if (i < DW + DH - 1) { px = DW - 1; py = i - DW + 1; }
+else if (i < 2 * DW + DH - 2) { px = DW - 2 - (i - (DW + DH - 1)); py = DH - 1; }
+else { px = 0; py = DH - 2 - (i - (2 * DW + DH - 2)); }
+};
+int px, py;
+Color base = msc(acc, 32);
+for (int i = 0; i < Pm; i++) { per(i, px, py); FR(px, py, 1, 1, base); }
+int L = std::min(Pm / 4, 48);
+for (int s2 = 0; s2 < 2; s2++) {
+int h0 = (int) ((am / 15u) % (uint32_t) Pm) + s2 * (Pm / 2);
+for (int k = 0; k < L; k++) { per(((h0 - k) % Pm + Pm) % Pm, px, py); FR(px, py, 1, 1, msc(acc, 255 * (L - k) / L)); }
+}
+mblock(3, 3, DW - 6, DH - 6, ti, ar, cur, dms, acc, main, on, false, play);
+return;
+}
+int N = std::min(60, DW * DH / 80);
+int64_t per = (int64_t) DH * 4000;
+for (int i = 0; i < N; i++) {
+uint32_t x0 = RH(i, 1) % (uint32_t) DW, y0 = RH(i, 2) % (uint32_t) DH, v = 2 + RH(i, 3) % 6u;
+int64_t ph = ((int64_t) am * v) % per;
+int y = (int) (((((int64_t) y0 * 4000 - ph) % per) + per) % per / 4000);
+int t = (int) ((am / 6u + RH(i, 4)) % 512u);
+int b = t < 256 ? t : 511 - t;
+int kd = (int) (RH(i, 5) % 3u);
+Color c = kd == 0 ? acc : kd == 1 ? Color(255, 230, 170) : Color(170, 200, 255);
+FR((int) x0, y, 1, 1, msc(c, 30 + b * 170 / 255));
+}
+mblock(2, 2, DW - 4, DH - 6, ti, ar, cur, dms, acc, main, false, false, play);
+if (on) medge(cur, dms, acc, play);
+};
+""".replace("@SIN@", ", ".join(str(v) for v in SIN60))
+
+
 def page_marquee(p, cx, pid):
     """Laufschrift: ein fester Text oder ein Wert aus HA (z. B. Songtitel) läuft von rechts nach links."""
     o = p["options"]
@@ -1591,7 +1835,7 @@ if (is_num(r)) {{ id({c}_s) += strtof(r.c_str(), nullptr); id({c}_n)++; }}
 
 
 PAGES = {"clock": page_clock, "marquee": page_marquee, "calendar": page_calendar, "chart": page_chart, "weather": page_weather, "value": page_value, "entity": page_entity, "list": page_list, "timer": page_timer,
-         "stack": page_stack}
+         "media": page_media, "stack": page_stack}
 
 
 # ---------------------------------------------------------------- Animationen (Seitenwechsel)
@@ -1676,7 +1920,7 @@ def any_scroll(pages):
     """Kann irgendwo Text laufen? Dann zeichnet das Panel öfter (flüssige Laufschrift)."""
     def ok(t, o):
         o = o or {}
-        return t == "marquee" or (t not in ("stack", "chart", "") and o.get("overflow", "scroll") == "scroll")
+        return t in ("marquee", "media") or (t not in ("stack", "chart", "") and o.get("overflow", "scroll") == "scroll")
     for p in pages:
         if ok(p["type"], p.get("options")):
             return True
@@ -1833,7 +2077,8 @@ def entity_names(cfg):
             label = f"{base} {k}"
             k += 1
         seen.add(label.lower())
-        names.append({"en": H["show"].format(label), "dur": H["dur"].format(label), "thr": H["thr"].format(label)})
+        names.append({"en": H["show"].format(label), "dur": H["dur"].format(label), "thr": H["thr"].format(label),
+                      "cc": H["cover"].format(label)})
     return names
 
 
@@ -1965,8 +2210,9 @@ def generate(cfg: dict, units: dict | None = None, secrets_inline: bool = False)
         draws.append(f"if (mask & (1u << {n})) {{ OX = {a['x']} + TX; OY = {a['y']} + TY; DW = {a['w']}; DH = {a['h']}; page_{n}(); }}")
 
     conds_cpp = [_cond_cpp(cond_of(p), pids[n], cx, n) for n, p in enumerate(pages) if cond_of(p)]
-    timers_cpp = (TIMER_HELPERS if cx.timers else "") + "".join(timer_step_cpp(*t) for t in cx.timers)
+    timers_cpp = (TIMER_HELPERS if cx.timers or cx.medias else "") + "".join(timer_step_cpp(*t) for t in cx.timers)
     timers_cpp += "".join(chart_step_cpp(*c) for c in cx.charts)
+    timers_cpp += "".join(media_step_cpp(*m) for m in cx.medias)
     # Timer-Seiten: nur sichtbar, solange der Timer läuft (+ kurz „FERTIG“)
     for n, p in enumerate(pages):
         o = p.get("options") or {}
@@ -1974,6 +2220,11 @@ def generate(cfg: dict, units: dict | None = None, secrets_inline: bool = False)
             t, dm = f"{pids[n]}_t", timer_done_ms(o)
             extra = f" || (id({t}_done) != 0 && now + 1 - id({t}_done) < {dm}u)" if dm else ""
             conds_cpp.append(f"ok[{n}] = ok[{n}] && (id({t}_rem) > 0{extra});\n")
+        # 3.7: Mediaplayer nur, solange Musik läuft (+ kurz nach dem Pausieren)
+        if p["type"] == "media" and o.get("only_playing", True):
+            m, pm = f"{pids[n]}_m", media_pause_ms(o)
+            extra = f" || (id({m}_ps) != 0 && now + 1 - id({m}_ps) < {pm}u)" if pm else ""
+            conds_cpp.append(f"ok[{n}] = ok[{n}] && (id({m}_st) == 1{extra});\n")
 
     out = [f"""# ------------------------------------------------------------
 # Automatisch erzeugt von PixelPanel Studio {VERSION}.
@@ -2089,6 +2340,19 @@ time:
     step: 1
     initial_value: {max(1, int(p.get("duration", 10)))}
     restore_value: true""")
+        if p["type"] == "media" and media_cmode(p.get("options") or {}) == "cover":
+            # 3.7: Farbe aus dem Cover – das Studio rechnet sie aus und schickt sie über Home Assistant
+            num.append(f"""  - platform: template
+    name: {cstr(nm["cc"])}
+    id: {pid}_m_cc
+    optimistic: true
+    entity_category: config
+    mode: box
+    min_value: -1
+    max_value: 16777215
+    step: 1
+    initial_value: -1
+    restore_value: true""")
         c = cond_of(p)
         if c and cond_numeric(c) and is_num(c["value"]):
             num.append(f"""  - platform: template
@@ -2143,7 +2407,28 @@ globals:
   - id: {t}_pz
     type: bool
     initial_value: 'false'
-""" for t, _o, _s in cx.timers) + "".join(f"""  - id: {c}_a
+""" for t, _o, _s in cx.timers) + "".join(f"""  - id: {m}_st
+    type: int
+    initial_value: '0'
+  - id: {m}_p0
+    type: int32_t
+    initial_value: '0'
+  - id: {m}_t0
+    type: uint32_t
+    initial_value: '0'
+  - id: {m}_du
+    type: int32_t
+    initial_value: '0'
+  - id: {m}_ps
+    type: uint32_t
+    initial_value: '0'
+  - id: {m}_af
+    type: uint32_t
+    initial_value: '0'
+  - id: {m}_ao
+    type: uint32_t
+    initial_value: '0'
+""" for m, _o, _s in cx.medias) + "".join(f"""  - id: {c}_a
     type: std::array<float, 48>
     restore_value: true
   - id: {c}_b
@@ -2164,6 +2449,8 @@ globals:
         o = p.get("options") or {}
         if (cond_of(p) or {}).get("interrupt"):
             return True
+        if p["type"] == "media":
+            return o.get("only_playing", True) and o.get("interrupt", True)
         return p["type"] == "timer" and o.get("only_running", True) and o.get("interrupt", True)
     interrupts = ", ".join("true" if _intr(p) else "false" for p in pages)
     # Timer im Vordergrund: solange ein „exklusiver“ Timer läuft, nur Timer zeigen
@@ -2284,7 +2571,7 @@ id(vis_mask) = m;
     # ---- Anzeige: alle sichtbaren Seiten zeichnen, dann Helligkeit nach Strombudget setzen
     an = anim_cfg(s)
     sc_on = any_scroll(pages)
-    render = prelude_for(cx.lang) + f"GX0 = 0; GY0 = 0; GX1 = {g.W}; GY1 = {g.H};\n" + "\n".join(page_fns) + f"""
+    render = prelude_for(cx.lang) + (MEDIA_CPP if cx.medias else "") + f"GX0 = 0; GY0 = 0; GX1 = {g.W}; GY1 = {g.H};\n" + "\n".join(page_fns) + f"""
 auto draw_mask = [&](uint32_t mask) {{
 {chr(10).join(draws)}
 }};

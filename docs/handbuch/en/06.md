@@ -22,7 +22,7 @@ The bar under each night shows noon to noon: normal, evening dimming, off, dimme
 
 ## Night mode
 
-At night red light dazzles much less than white or blue. In **night mode** the panel is dimmed and shows **everything in red** – clock, weather, icons. Every colour becomes red of the same brightness, so everything stays easy to read.
+At night red light dazzles much less than white or blue. In **night mode** the panel is dimmed and shows **everything in red** – clock, weather, icons. Every colour becomes red of the same brightness, so everything stays easy to read. Icons keep their light and dark parts – the white ₿ stays visible on the coin.
 
 There are two ways:
 

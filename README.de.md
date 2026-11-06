@@ -12,7 +12,7 @@ mit pixelgenauer Live-Vorschau, und spiel sie per ESPHome aufs Panel. *English: 
 
 ## Funktionen
 
-- **10 Seitentypen:** Uhr (digital/analog), Wetter, Wert, Entität, Liste, Timer, Laufschrift, Kalender, Verlauf, Stapel (mehrere Inhalte gleichzeitig)
+- **11 Seitentypen:** Uhr (digital/analog), Wetter, Wert, Entität, Liste, Timer, Mediaplayer (5 animierte Stile), Laufschrift, Kalender, Verlauf, Stapel (mehrere Inhalte gleichzeitig)
 - **Jede Entität aus Home Assistant** – Werte kommen live aufs Panel
 - **Pixelgenaue Vorschau** – genau so sieht es auf dem Panel aus
 - **Bedingungen** – Seiten nur zeigen, wenn etwas zutrifft (Tür offen, Strom günstig …), geprüft vom Panel selbst

@@ -22,7 +22,7 @@ Der Balken unter jeder Nacht zeigt 12 Uhr mittags bis 12 Uhr am nächsten Tag: n
 
 ## Nachtmodus
 
-Rotes Licht blendet nachts viel weniger als weißes oder blaues. Im **Nachtmodus** ist das Panel gedimmt und zeigt **alles in Rot** – Uhr, Wetter, Icons. Jede Farbe wird dabei zu Rot in derselben Helligkeit, die Anzeige bleibt also gut lesbar.
+Rotes Licht blendet nachts viel weniger als weißes oder blaues. Im **Nachtmodus** ist das Panel gedimmt und zeigt **alles in Rot** – Uhr, Wetter, Icons. Jede Farbe wird dabei zu Rot in derselben Helligkeit, die Anzeige bleibt also gut lesbar. Icons behalten ihre hellen und dunklen Stellen – das weiße ₿ bleibt auf der Münze sichtbar.
 
 Es gibt zwei Wege:
 

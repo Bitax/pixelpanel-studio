@@ -54,6 +54,7 @@ const SVG = {
   entity: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><rect x="4.5" y="1.5" width="7" height="8" rx="1.5"/><path d="M4.5 6.5h7" /><path d="M4 13h8M6 15h4" stroke-width="1.5"/></svg>',
   timer: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 1.8h8M4 14.2h8M5 1.8c0 3.2 6 3.6 6 6.2s-6 3-6 6.2M11 1.8c0 3.2-6 3.6-6 6.2"/><path d="M6.4 12.6h3.2" stroke-width="2.2"/></svg>',
   marquee: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="1.5" y="4" width="13" height="8" rx="2"/><path d="M5 8h6M9 6l2 2-2 2"/></svg>',
+  media: '<svg viewBox="0 0 16 16" fill="currentColor"><path d="M6 2.2v8.1A2.4 2.4 0 1 0 7.6 12.6V5.4l5.2-1.3v4.6a2.4 2.4 0 1 0 1.6 2.3V1z"/></svg>',
   calendar: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><rect x="2" y="3" width="12" height="11" rx="2"/><path d="M2 6.5h12M5 1.8v2.4M11 1.8v2.4"/><path d="M5 9.5h2M9 9.5h2M5 12h2" stroke-width="1.5"/></svg>',
   chart: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2 2v12h12"/><path d="M4.5 10.5 7 7.5l2.2 2L13 5"/></svg>',
   chev: '<svg viewBox="0 0 8 12" width="7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m2 2 4 4-4 4"/></svg>',
@@ -74,6 +75,7 @@ const PAGE_META = {
   list: { title: "Liste", color: "#30d158", icon: SVG.home, sub: "Mehrere Entitäten untereinander – so viele, wie auf die Fläche passen" },
   timer: { title: "Timer", color: "#ff9f0a", icon: SVG.timer, sub: "Restzeit vom Backofen, der Waschmaschine oder einem HA-Timer – erscheint, sobald er läuft" },
   marquee: { title: "Laufschrift", color: "#ffd60a", icon: SVG.marquee, sub: "Text läuft von rechts nach links – fester Text oder z. B. der aktuelle Songtitel" },
+  media: { title: "Mediaplayer", color: "#30d158", icon: SVG.media, sub: "Titel, Interpret und Spielzeit von Spotify & Co. – fünf animierte Stile, erscheint, sobald Musik läuft" },
   calendar: { title: "Kalender", color: "#ff453a", icon: SVG.calendar, sub: "Nächste Termine aus deinen Kalendern – HEUTE 14:30 Zahnarzt" },
   chart: { title: "Verlauf", color: "#64d2ff", icon: SVG.chart, sub: "Diagramm als Linie oder Balken – z. B. Temperatur der letzten 24 h oder Strompreis-Prognose" },
   stack: { title: "Stapel", color: "#ff375f", icon: SVG.stack, sub: "Mehrere Seiten gleichzeitig – z. B. links Wetter, rechts Uhr" },
@@ -88,6 +90,7 @@ const S = {
   seen: null, fresh: new Set(),
   view: "overview",
   timers: {}, timerDemo: new Map(), // key -> "run" | "done" (nur Vorschau)
+  media: {}, mediaDemo: new Map(), mediaColors: {}, // Mediaplayer: Zustand wie auf dem ESP, Beispiel (key -> "play" | "pause"), Coverfarben
   rotation: { idx: 0, elapsed: 0 },
   deploy: { running: false, total: 0, lines: [], step: 0, ok: null },
 };
@@ -122,7 +125,7 @@ const fmtA = (a) => a.toLocaleString(LOCALE, { minimumFractionDigits: 1, maximum
 function frame(items, trans, now) {
   const g = geom();
   const pagesById = Object.fromEntries(S.draft.pages.map((p) => [p.id, p]));
-  const { buf, acc, info, scrolled, long } = S.R.renderFrame(g.W, g.H, items, { now: now || new Date(), states: states(), geom: g, pagesById, timers: timerView(), lang: S.draft.settings.panel_lang, time12: S.draft.settings.time_format === "12",
+  const { buf, acc, info, scrolled, long } = S.R.renderFrame(g.W, g.H, items, { now: now || new Date(), states: states(), geom: g, pagesById, timers: timerView(), media: mediaView(), mediaColors: S.mediaColors, lang: S.draft.settings.panel_lang, time12: S.draft.settings.time_format === "12",
     ms: now ? now.getTime() : Date.now(), history: histFor(items, trans), night: !now && !!S.quiet && S.quiet.mode === 3 }, trans);
   const pw = power();
   const cap = S.R.geo.brightnessCap(acc, pw.i_px, pw.amp, pw.idle);
@@ -519,7 +522,8 @@ function condTrue(c) {
 }
 function pageOk(p, now) {
   if (!p.enabled) return false;
-  const tv = p.type !== "timer" || S.R.geo.timerVisible(S.timers[p.id], p.options, now);
+  const tv = p.type === "media" ? S.R.geo.mediaVisible(S.media[p.id], p.options, now)
+    : p.type !== "timer" || S.R.geo.timerVisible(S.timers[p.id], p.options, now);
   const c = p.condition;
   if (!validCond(c)) return tv;
   const st = (condState[p.id] ||= { since: 0 });
@@ -543,7 +547,26 @@ function haStr(eid, attr) {
 function tickTimers(now) {
   const ep = Math.floor(now / 1000);
   forEachTimer((key, o) => { S.timers[key] ||= {}; S.R.geo.timerStep(S.timers[key], o, haStr, now, ep); });
+  // 3.7: Mediaplayer – Zustand und Position wie auf dem ESP im 1-s-Takt
+  for (const p of S.draft.pages) if (p.type === "media") {
+    if (S.mediaDemo.has(p.id)) { S.media[p.id] = mediaDemoState(S.mediaDemo.get(p.id), now); continue; }
+    S.media[p.id] ||= {}; S.R.geo.mediaStep(S.media[p.id], p.options, haStr, now, ep);
+  }
 }
+// Vorschau-Beispiel: „NIGHT DRIVE“ von „NEON WAVES“, 2:45 lang, läuft ab 1:36 in Schleife
+function mediaDemoState(kind, now) {
+  const play = kind === "play", cur = 96000 + Math.floor(now / 1000) % 69 * 1000;
+  return { st: play ? 1 : 2, p0: play ? cur : 96000, t0: now >>> 0, du: 165000, ps: 0, ao: 0, af: now >>> 0, ti: "Night Drive", ar: "Neon Waves" };
+}
+function mediaView() {
+  const out = Object.assign({}, S.media);
+  for (const p of S.draft.pages) if (p.type === "media" && S.mediaDemo.has(p.id)) {
+    const m = out[p.id] = Object.assign({}, out[p.id]);
+    if (m.st === 1) m.ao = 0;  // Animation läuft mit der Uhr der Vorschau
+  }
+  return out;
+}
+const mediaText = (m) => (!m || m.st === 0 ? "spielt gerade nichts" : (m.st === 2 ? "pausiert" : "spielt"));
 // Vorschau: echte Timer + „Beispiel zeigen“ (läuft 12:34 herunter)
 function timerView() {
   const out = Object.assign({}, S.timers);
@@ -586,7 +609,8 @@ function tickRotation(advance = true) {
   const areas = pages.map((p) => g.areaOf(p));
   const sticky = pages.map(() => false);
   const interrupt = pages.map((p) => !!(p.condition && p.condition.interrupt && validCond(p.condition))
-    || (p.type === "timer" && p.options.only_running !== false && p.options.interrupt !== false));
+    || (p.type === "timer" && p.options.only_running !== false && p.options.interrupt !== false)
+    || (p.type === "media" && p.options.only_playing !== false && p.options.interrupt !== false));
   const r = S.rotation;
   const before = rotationItems();
   const oldVis = JSON.stringify(r.vis || []);
@@ -967,6 +991,7 @@ function addPageForEntity(eid) {
   const e = S.byId[eid];
   if (!e) return;
   if (e.domain === "weather") return addPage("weather", { name: e.name, options: { entity: eid } });
+  if (e.domain === "media_player") return addPage("media", { name: e.name, options: { entity: eid } });
   if (looksLikeTimer(e)) return addPage("timer", { name: e.name, options: Object.assign({ entity: eid }, timerGuess(e)) });
   const icon = e.domain === "light" ? "bulb" : /temp/i.test(eid + e.attributes.device_class) ? "thermo"
     : /power|energy|strom/i.test(eid + (e.attributes.device_class || "")) ? "bolt" : "";
@@ -982,7 +1007,7 @@ function choosePageType() {
     el("div", { class: "sheet" },
       el("div", { class: "sheet-head" }, el("h3", {}, "Neue Seite"), el("div", { style: { color: "var(--text-2)" } },
         "Jede Seite kann jede Entität aus Home Assistant nutzen. Tipp: Unter „Geräte & Entitäten“ macht der ＋-Knopf aus jeder Entität direkt eine Seite.")),
-      el("div", { class: "sheet-body" }, el("div", { class: "card" }, ["value", "entity", "list", "timer", "weather", "clock", "marquee", "calendar", "chart", "stack"].map(card))),
+      el("div", { class: "sheet-body" }, el("div", { class: "card" }, ["value", "entity", "list", "timer", "media", "weather", "clock", "marquee", "calendar", "chart", "stack"].map(card))),
       el("div", { class: "sheet-foot" }, el("button", { class: "btn", onclick: close }, "Abbrechen"))));
   document.body.append(ov);
 }
@@ -1139,6 +1164,7 @@ function summary(p) {
   if (p.type === "value") return o.entity ? name(o.entity) + (o.attribute ? ` › ${o.attribute}` : "") : "⚠︎ Entität fehlt";
   if (p.type === "entity") return o.entity ? `${name(o.entity)} · Icon ${o.icon_pos === "bottom" ? "unten" : "oben"}` : "⚠︎ Entität fehlt";
   if (p.type === "timer") return o.entity ? `${name(o.entity)} · ${timerText(S.timers[p.id])}` : "⚠︎ Entität fehlt";
+  if (p.type === "media") return o.entity ? `${name(o.entity)} · ${MEDIA_STYLE_NAMES[o.style] || "Klassisch"} · ${mediaText(S.media[p.id])}` : "⚠︎ Mediaplayer fehlt";
   if (p.type === "marquee") return o.source === "entity" ? (o.entity ? name(o.entity) + (o.attribute ? ` › ${o.attribute}` : "") : "⚠︎ Entität fehlt") : (o.text ? `„${o.text.slice(0, 40)}“` : "⚠︎ Noch kein Text");
   if (p.type === "calendar") {
     if (o.source === "helper") return o.helper ? `${name(o.helper)} · bis ${o.count || 6} Termine` : "⚠︎ Helfer-Sensor fehlt";
@@ -1464,8 +1490,81 @@ function optionGroups(type, base, area, ctx = {}) {
   const g = optionGroupsFor(type, base, area, ctx, tf).filter(Boolean);
   return type === "chart" || type === "stack" ? g : [...g, tf.slot];
 }
+// ---- 3.7: Mediaplayer
+const MEDIA_STYLE_NAMES = { classic: "Klassisch", ambient: "Ambient", vinyl: "Vinyl", neon: "Neon-Rahmen", stars: "Sternenstaub" };
+const MEDIA_STYLE_SUB = {
+  classic: "Titel, Interpret, Fortschritt mit Zeiten und Steuerung – schlicht und gut lesbar",
+  ambient: "Sanft pulsierender Hintergrund in der Akzentfarbe, großer Titel, dünner Balken unten",
+  vinyl: "Drehende Schallplatte (steht bei Pause still), daneben bzw. darunter Titel und Fortschritt",
+  neon: "Zwei Lichter laufen um den Rand – Titel, Interpret und Fortschritt in der Mitte",
+  stars: "Funkelnde Sterne ziehen langsam nach oben, Titel davor, dünner Balken unten",
+};
+const MEDIA_ACCENT = { classic: "#30d158", ambient: "#bf5af2", vinyl: "#ff9f0a", neon: "#ff375f", stars: "#64d2ff" };
+function mediaGroups(base, area, ctx) {
+  const o = getPath(S.draft, base);
+  const e = S.byId[o.entity];
+  const key = ctx.key;
+  const m = S.media[key];
+  const demo = S.mediaDemo.get(key) || "";
+  const st = o.style in MEDIA_STYLE_NAMES ? o.style : "classic";
+  const cm = ["style", "custom", "cover"].includes(o.color_mode) ? o.color_mode : "style";
+  const shown = o.only_playing !== false;
+  const pickBtn = el("button", { class: "entity-btn" + (o.entity ? "" : " empty"), title: o.entity || "",
+    onclick: () => openPicker({ prefer: (x) => x.domain === "media_player", current: o.entity, title: "Mediaplayer auswählen", onpick: (v) => {
+      if (!v) return;
+      const ent = S.byId[v];
+      setPath(S.draft, `${base}.entity`, v);
+      const pm = /^pages\.(\d+)\.options$/.exec(base);
+      if (pm && ent) { const pg = S.draft.pages[+pm[1]]; if (pg && (!pg.name || pg.name === tr(S.boot.templates.media.name))) pg.name = ent.name; }
+      delete S.media[key];
+      change(`${base}.entity`, v, true);
+    } }) },
+    o.entity && el("span", {}, (DOMAIN[o.entity.split(".")[0]] || ["", "•"])[1]),
+    el("span", { class: "t" }, o.entity ? (e ? e.name : o.entity) : "Mediaplayer wählen …"), el("span", { class: "chev", html: SVG.chev }));
+  const colorSub = { style: "Jeder Stil hat seine eigene Farbe", custom: "Deine Akzentfarbe für diesen Stil",
+    cover: "Die Hauptfarbe des Album-Covers – das Studio rechnet sie aus und schickt sie über Home Assistant ans Panel" };
+  const setCmode = (v) => {
+    if (v === "custom" && !/^#?[0-9a-f]{6}$/i.test(o.accent || "")) setPath(S.draft, `${base}.accent`, MEDIA_ACCENT[st]);
+    change(`${base}.color_mode`, v, true);
+  };
+  const cov = S.mediaColors[o.entity];
+  return [versionBanner(),
+    group("Datenquelle", [
+      row("Mediaplayer", pickBtn, e ? `Gerade: ${fmtState(e)}` : "Z. B. Spotify, Sonos oder ein Smart-Speaker aus Home Assistant"),
+      row("Status", el("span", { class: "tstat" + (m && m.st === 1 ? " on" : "") }, o.entity ? mediaText(m) : "–"), "So sieht das Panel den Player gerade"),
+      row("Beispiel in der Vorschau", el("div", { class: "seg" }, [["", "Aus"], ["play", "Läuft"], ["pause", "Pause"]].map(([v, l]) =>
+        el("button", { class: v === demo ? "on" : "", onclick: () => { if (v) S.mediaDemo.set(key, v); else S.mediaDemo.delete(key); delete S.media[key]; resetRotation(); render(); } }, l))),
+      "Zeigt einen Beispiel-Song, damit du das Aussehen einstellen kannst – wird nicht übertragen"),
+    ], "Die Spielzeit zählt das Panel selbst sekundengenau weiter und gleicht sich bei jedem neuen Wert aus Home Assistant ab."),
+    ctx.isPage && group("Wann erscheint die Seite?", [
+      row("Nur wenn Musik läuft", toggle(`${base}.only_playing`, () => { resetRotation(); render(); }),
+        shown ? "Sonst ist die Seite ausgeblendet und stört die Rotation nicht" : "Die Seite ist immer in der Rotation – ohne Musik steht „KEINE MUSIK“ da, bei Pause der letzte Titel"),
+      shown && row("Sofort zeigen", toggle(`${base}.interrupt`, () => resetRotation()), "Springt direkt auf den Mediaplayer, sobald Musik startet"),
+      shown && row("Bei Pause noch zeigen", selectField(`${base}.pause_minutes`, [[0, "nein"], [1, "1 min"], [2, "2 min"], [5, "5 min"], [10, "10 min"], [30, "30 min"]]),
+        "Wie lange die Seite nach dem Pausieren noch den Titel zeigt"),
+    ]),
+    group("Stil", [
+      el("div", { class: "row", style: { display: "block" } }, el("div", { class: "seg wrap" }, Object.entries(MEDIA_STYLE_NAMES).map(([v, l]) =>
+        el("button", { class: v === st ? "on" : "", onclick: () => change(`${base}.style`, v, true) }, l))),
+      el("small", { style: { display: "block", marginTop: "6px", color: "var(--text-2)" } }, MEDIA_STYLE_SUB[st])),
+    ], "Alle Stile sind animiert. Bei Pause bleibt die Animation stehen und der Balken wird grau."),
+    group("Farben", [
+      row("Textfarbe", colorField(`${base}.color`), "Titel"),
+      row("Akzentfarbe", el("div", { class: "seg" }, [["style", "Vom Stil"], ["custom", "Eigene"], ["cover", "Aus dem Cover"]].map(([v, l]) =>
+        el("button", { class: v === cm ? "on" : "", onclick: () => setCmode(v) }, l))), colorSub[cm]),
+      cm === "custom" && row("Eigene Farbe", colorField(`${base}.accent`), `Standard für ${MEDIA_STYLE_NAMES[st]}: ${MEDIA_ACCENT[st]}`),
+      cm === "cover" && row("Coverfarbe gerade", el("span", { class: "dur" },
+        el("span", { style: { display: "inline-block", width: "18px", height: "18px", borderRadius: "5px", verticalAlign: "middle",
+          background: typeof cov === "number" && cov >= 0 ? "#" + cov.toString(16).padStart(6, "0") : MEDIA_ACCENT[st] } }),
+        typeof cov === "number" && cov >= 0 ? "aus dem Cover" : "noch keine – solange gilt die Farbe des Stils"),
+        S.boot.coverColors === false ? "Für die Coverfarbe fehlt auf diesem PC das Python-Paket Pillow (pip install pillow)."
+          : "Braucht ein laufendes Studio (in der Home-Assistant-App läuft es immer) – nach dem Ändern einmal „Übernehmen & aufs Panel“"),
+    ]),
+  ].filter(Boolean);
+}
 function optionGroupsFor(type, base, area, ctx, tf) {
   const o = getPath(S.draft, base);
+  if (type === "media") return [...mediaGroups(base, area, ctx)];
   if (type === "timer") {
     const colors = group("Farben", [row("Hauptfarbe", colorField(`${base}.color`)), row("Akzentfarbe", colorField(`${base}.accent`), "Titel, Balken und „FERTIG“")]);
     return [...timerGroups(base, area, ctx),
@@ -1952,7 +2051,7 @@ function viewAnimation() {
   const g = geom();
   const a = animCfg();
   // Vorschau: zwei deiner Seiten im Wechsel (sonst Uhr + Analoguhr)
-  let demo = S.draft.pages.filter((p) => p.type !== "stack" && p.type !== "timer" && (p.type !== "list" || (p.options.items || []).length)).slice(0, 2);
+  let demo = S.draft.pages.filter((p) => p.type !== "stack" && p.type !== "timer" && p.type !== "media" && (p.type !== "list" || (p.options.items || []).length)).slice(0, 2);
   const tpl = (opts) => ({ id: "demo" + Math.random(), type: "clock", options: Object.assign(clone(S.boot.templates.clock.options), opts) });
   if (demo.length < 2) demo = [demo[0] || tpl({}), tpl({ style: "analog", show_seconds: true })];
   const its = demo.map((p) => [{ page: p, area: g.areaOf(p) }]);
@@ -2711,6 +2810,9 @@ function connectEvents() {
       if (sl && "brightness" in v && document.activeElement !== sl) sl.value = v.brightness;
       if ("active" in v && S.view === "overview") render(); else { renderPanels(); renderSidebar(); }
       updateSavebar();
+    } else if (msg.type === "mediacolor") {
+      S.mediaColors[msg.entity] = msg.color;
+      renderPanels();
     } else if (msg.type === "state") {
       const e = S.byId[msg.entity_id];
       if (!e) return;
@@ -2750,6 +2852,7 @@ function connectEvents() {
   render();
   await loadEntities();
   connectEvents();
+  try { Object.assign(S.mediaColors, await api("/api/media-colors")); } catch (e) {}
   resetRotation();
   setInterval(() => {
     tickRotation(); renderPanels(); refreshAnimState();

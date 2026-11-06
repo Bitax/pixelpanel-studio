@@ -154,6 +154,10 @@ PAGE_TEMPLATES = {
         "mode": "record", "entity": "", "attribute": "", "period": "24h", "list_attr": "", "list_key": "",
         "style": "line", "show_minmax": True, "show_now": True, "title": "", "unit": "", "decimals": -1,
         "color": "#64d2ff", "accent": "#ffffff"}},
+    # 3.7: Mediaplayer – Titel, Interpret, Spielzeit in fünf animierten Stilen
+    "media": {"name": "Mediaplayer", "duration": 20, "options": {
+        "entity": "", "style": "classic", "color_mode": "style", "accent": "", "color": "#ffffff",
+        "only_playing": True, "interrupt": True, "pause_minutes": 2}},
     "stack": {"name": "Stapel", "duration": 20, "options": {"layout": "", "fields": [], "dividers": True}},
 }
 SCROLL_OPTS = {"overflow": "scroll", "scroll_speed": "normal", "scroll_loop": "pause"}
@@ -161,7 +165,7 @@ for _t, _v in PAGE_TEMPLATES.items():
     if _t != "stack":
         _v["options"].update(SCROLL_OPTS)
 PAGE_NAMES = {"clock": "Uhr", "weather": "Wetter", "value": "Wert", "entity": "Entität", "list": "Liste", "timer": "Timer",
-              "marquee": "Laufschrift", "calendar": "Kalender", "chart": "Verlauf", "stack": "Stapel"}
+              "marquee": "Laufschrift", "calendar": "Kalender", "chart": "Verlauf", "media": "Mediaplayer", "stack": "Stapel"}
 
 
 def migrate(cfg):
@@ -486,8 +490,9 @@ class HomeAssistant:
             "e3": f"{day(0)} {(loc + datetime.timedelta(hours=3)).strftime('%H:%M')}|{day(0)} {(loc + datetime.timedelta(hours=5)).strftime('%H:%M')}|Elternabend Schule",
             "e4": f"{day(1)}|{day(2)}|Papiertonne", "e5": f"{day(1)}|{day(2)}|Biotonne", "e6": f"{day(2)} 18:00|{day(2)} 19:30|Sport",
             "e7": f"{day(3)}|{day(4)}|Spätschicht", "e8": "", "e9": "", "e10": "", "e11": "", "e12": ""})
-        st("media_player.wohnzimmer", "playing", friendly_name="Wohnzimmer Lautsprecher", media_title="Bohemian Rhapsody",
-           media_artist="Queen")
+        st("media_player.wohnzimmer", "playing", friendly_name="Wohnzimmer Lautsprecher", media_title="Night Drive",
+           media_artist="Neon Waves", media_duration=165, media_position=96,
+           media_position_updated_at=datetime.datetime.now(datetime.timezone.utc).isoformat())
         st("light.deckenlampe", "on", friendly_name="Deckenlampe", brightness=200)
         st("light.stehlampe", "off", friendly_name="Stehlampe")
         st("sensor.wohnzimmer_temperatur", 21.4, friendly_name="Wohnzimmer Temperatur", unit_of_measurement="°C")
@@ -638,6 +643,114 @@ async def push_after_boot(cfg):
         r = await push_live(cfg)
         if r.get("ok"):
             return
+
+
+# =================================================================== Panel-Abgleich (3.7)
+# Läuft im Hintergrund: Coverfarben für Mediaplayer-Seiten ausrechnen und ans Panel schicken,
+# und den Netzteil-Strom im Panel auf den Wert aus dem Studio halten.
+try:
+    from PIL import Image  # optional – nur für „Farbe aus dem Cover“
+except Exception:  # noqa: BLE001
+    Image = None
+MEDIA_COLORS = {}   # entity_id -> 0xRRGGBB (oder -1)
+_COVER_SEEN = {}    # entity_id -> zuletzt ausgewertetes entity_picture
+
+
+def cover_color(data: bytes) -> int:
+    """Kräftigste Farbe eines Covers: Farbton mit dem meisten satten, hellen Anteil, hochgezogen für LEDs."""
+    import colorsys
+    import io
+    im = Image.open(io.BytesIO(data)).convert("RGB").resize((24, 24))
+    bins = [[0.0, 0.0, 0.0, 0.0] for _ in range(12)]
+    for r, g, b in im.getdata():
+        h, sat, v = colorsys.rgb_to_hsv(r / 255, g / 255, b / 255)
+        w = sat * sat * v
+        if w < 0.04:
+            continue
+        k = bins[int(h * 12) % 12]
+        k[0] += w; k[1] += r * w; k[2] += g * w; k[3] += b * w
+    best = max(bins, key=lambda x: x[0])
+    if best[0] < 1.0:
+        return 0xD2D2D7  # graues/schwarz-weißes Cover -> helles Grau
+    r, g, b = (best[i] / best[0] for i in (1, 2, 3))
+    m = max(r, g, b) or 1
+    r, g, b = (int(min(255, c * 255 / m)) for c in (r, g, b))
+    return (r << 16) | (g << 8) | b
+
+
+async def _fetch_cover(cfg, pic):
+    url, token = ha_creds(cfg)
+    full = pic if re.match(r"^https?://", pic) else url + pic
+    hdr = {"Authorization": f"Bearer {token}"} if not re.match(r"^https?://", pic) or full.startswith(url) else {}
+    async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=10)) as sess:
+        async with sess.get(full, headers=hdr) as r:
+            if r.status >= 300:
+                return None
+            data = await r.read()
+            return data if len(data) < 8_000_000 else None
+
+
+async def _set_number(cfg, oid, value):
+    eid = find_live_entity(cfg, "number", oid)
+    if not eid:
+        return False
+    cur = (ha.states.get(eid) or {}).get("state")
+    try:
+        if cur not in (None, "unavailable", "unknown") and abs(float(cur) - float(value)) < 0.01:
+            return True
+    except ValueError:
+        pass
+    url, token = ha_creds(cfg)
+    async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=10), headers={"Authorization": f"Bearer {token}"}) as sess:
+        r = await sess.post(f"{url}/api/services/number/set_value", json={"entity_id": eid, "value": value})
+        return r.status < 300
+
+
+async def panel_sync_once(cfg):
+    if ha.demo or ha.status != "verbunden":
+        return
+    pages = yaml_gen.compiled_pages(cfg)
+    names = yaml_gen.entity_names(cfg)
+    deployed = deployed_hash() is not None
+    for p, nm in zip(pages, names):
+        o = p.get("options") or {}
+        if p.get("type") != "media" or yaml_gen.media_cmode(o) != "cover" or not o.get("entity"):
+            continue
+        ent = o["entity"]
+        pic = str(((ha.states.get(ent) or {}).get("attributes") or {}).get("entity_picture") or "")
+        if pic and pic != _COVER_SEEN.get(ent) and Image is not None:
+            _COVER_SEEN[ent] = pic
+            try:
+                data = await _fetch_cover(cfg, pic)
+                col = await asyncio.to_thread(cover_color, data) if data else None
+            except Exception:  # noqa: BLE001
+                col = None
+            if col is not None and MEDIA_COLORS.get(ent) != col:
+                MEDIA_COLORS[ent] = col
+                ha.broadcast({"type": "mediacolor", "entity": ent, "color": col})
+        if deployed and ent in MEDIA_COLORS:
+            with contextlib.suppress(Exception):
+                await _set_number(cfg, yaml_gen.esphome_object_id(nm["cc"]), MEDIA_COLORS[ent])
+    # 3.7: Netzteil-Strom – das Panel soll immer den Wert aus dem Studio benutzen
+    # (früher konnte in HA ein alter Wert stehen bleiben, z. B. 4 A statt der 3 A aus dem Studio)
+    if deployed:
+        amp = round(geometry.power_cfg(cfg["settings"], geometry.Geom(cfg["settings"]))["amp"], 1)
+        with contextlib.suppress(Exception):
+            await _set_number(cfg, yaml_gen.esphome_object_id(yaml_gen.ha_names(cfg["settings"])["psu"]), amp)
+
+
+async def panel_sync_loop():
+    n = 0
+    while True:
+        await asyncio.sleep(3)
+        n += 1
+        try:
+            cfg = load_config()
+            if not any(p.get("type") == "media" for p in cfg["pages"]) and n % 10:
+                continue  # ohne Mediaplayer reicht der Strom-Abgleich alle 30 s
+            await panel_sync_once(cfg)
+        except Exception:  # noqa: BLE001
+            pass
 
 
 # =================================================================== Übertragen
@@ -962,7 +1075,9 @@ from contextlib import asynccontextmanager
 async def lifespan(_app):
     cfg = load_config()
     ha.restart(*ha_creds(cfg))
+    sync = asyncio.create_task(panel_sync_loop())
     yield
+    sync.cancel()
 
 
 app = FastAPI(title="PixelPanel Studio", lifespan=lifespan)
@@ -1253,6 +1368,11 @@ async def access_end_all(request: Request):
     return {"ok": True}
 
 
+@app.get("/api/media-colors")
+async def media_colors():
+    return MEDIA_COLORS
+
+
 @app.get("/api/bootstrap")
 async def bootstrap():
     return {
@@ -1269,6 +1389,7 @@ async def bootstrap():
         "stateWords": yaml_gen.STATE_WORDS,
         "font": {"height": pixelfont.HEIGHT, "glyphs": pixelfont.GLYPHS, "mini": pixelfont.MINI, "miniHeight": pixelfont.MINI_HEIGHT},
         "esphomeInstalled": importlib.util.find_spec("esphome") is not None,
+        "coverColors": Image is not None,
         "esphomeDir": esphome_dir() is not None,
         "app": APP_MODE,
         "github": {"repo": GITHUB_REPO.strip().strip("/"), "branch": GITHUB_BRANCH},
