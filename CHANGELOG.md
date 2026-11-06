@@ -2,6 +2,16 @@
 
 All notable changes to PixelPanel Studio. *Deutsch weiter unten.*
 
+## 3.8 – music in the foreground
+
+### New
+- **“Show only the media player”** – like “Show only this timer”: while music plays, all other pages pause. Music on → the page appears straight away and stays
+- **Music and timers:** if a timer starts while the music has the panel to itself, music and timer take turns. A timer with “Show only this timer” comes first – only the timer is shown, then the music comes back by itself
+
+### Fixed
+- **“Show immediately” for the media player** also jumps when music continues after a pause (before, the page stayed in the normal rotation)
+- **“Show immediately” for timers** also jumps when a new timer starts while “DONE” is still shown, and the timer gets its full display time again
+
 ## 3.7 – media player
 
 ### New
@@ -97,6 +107,13 @@ Internal test versions (not published).
 ---
 
 ## Deutsch
+
+### 3.8 – Musik im Vordergrund
+
+- **Neu: „Nur den Mediaplayer zeigen“** – wie „Nur diesen Timer zeigen“: Solange Musik läuft, pausieren alle anderen Seiten. Musik an → die Seite erscheint sofort und bleibt stehen
+- **Musik und Timer:** Startet ein Timer, während die Musik allein läuft, wechseln sich Musik und Timer ab. Ein Timer mit „Nur diesen Timer zeigen“ hat Vorrang – dann ist nur der Timer zu sehen, danach kommt die Musik von selbst zurück
+- **Behoben: „Sofort zeigen“ beim Mediaplayer** springt jetzt auch, wenn die Musik nach einer Pause weiterläuft (vorher blieb die Seite in der normalen Rotation)
+- **Behoben: „Sofort zeigen“ beim Timer** springt jetzt auch, wenn ein neuer Timer startet, während noch „FERTIG“ steht – und der Timer bekommt wieder seine volle Anzeigedauer
 
 ### 3.7 – Mediaplayer
 

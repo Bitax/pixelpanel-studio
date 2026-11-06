@@ -184,12 +184,12 @@
     const needAmps = (acc, i_px) => acc / 765.0 * i_px;
 
     // Rotation – spiegelt die Intervall-Lambda in yaml_gen.py. r: {lead, elapsed, wasOk[]}
-    function rotate(r, { ok, sticky, interrupt, durs, areas, advance = true }) {
+    function rotate(r, { ok, sticky, interrupt, durs, areas, advance = true, kick = [] }) {
       const N = ok.length;
       let lead = r.lead;
       const was = r.wasOk || [];
       for (let i = 0; i < N; i++) {
-        if (ok[i] && !was[i] && interrupt[i] && !sticky[i] && i !== lead) { lead = i; r.elapsed = 0; break; }
+        if (ok[i] && (!was[i] || kick[i]) && interrupt[i] && !sticky[i] && (i !== lead || kick[i])) { lead = i; r.elapsed = 0; break; }
       }
       r.wasOk = ok.slice();
       const nextLead = (from) => {
@@ -450,10 +450,30 @@
       else pick = cand[Math.trunc(Math.trunc(nowMs / 1000) / every) % cand.length];
       return ok.map((_, i) => i === excl[pick]);
     }
+    // 3.8: Mediaplayer im Vordergrund (wie in focus_cpp, nach timerFocus): solange ein „exklusiver“ Mediaplayer
+    // sichtbar ist, bleiben nur er und laufende Timer-Seiten – die wechseln sich ab
+    function mediaFocus(ok, pages) {
+      const isM = (p) => p.type === "media" && p.options && p.options.only_playing !== false && p.options.exclusive;
+      if (!pages.some((p, i) => isM(p) && ok[i])) return ok;
+      return ok.map((v, i) => v && (isM(pages[i]) || (pages[i].type === "timer" && pages[i].options.only_running !== false)));
+    }
+    // 3.8: „Sofort zeigen“ bei jedem Start (wie kick[] in yaml_gen.py). prev: {key: letzter Zustand}
+    function startKicks(prev, pages, timers, media) {
+      return pages.map((p) => {
+        const o = p.options || {};
+        let on = null;
+        if (p.type === "timer" && o.only_running !== false) { const m = timers[p.id]; on = !!(m && m.rem > 0); }
+        else if (p.type === "media" && o.only_playing !== false) { const m = media[p.id]; on = !!(m && m.st === 1); }
+        if (on === null) return false;
+        const k = on && !prev[p.id];
+        prev[p.id] = on;
+        return k;
+      });
+    }
     const weekSec = (t) => ((t.getDay() + 6) % 7) * 86400 + t.getHours() * 3600 + t.getMinutes() * 60 + t.getSeconds();
 
     return { Geom, powerCfg, brightnessCap, needAmps, chainInfo, allowed, rotate, condTrue, BU, timerStep, timerVisible, isoEpoch, hms, hwPlan, quietCfg, quietEval, quietPages, weekSec, timerFocus,
-      mediaStep, mediaVisible };
+      mediaStep, mediaVisible, mediaFocus, startKicks };
   }
 
   // ================================================================ Renderer

@@ -606,6 +606,8 @@ function tickRotation(advance = true) {
     : S.R.geo.quietEval(qc, S.R.geo.weekSec(new Date(now)), false), { enabled: qc.enabled });
   ok = S.R.geo.quietPages(ok, qc, S.quiet);
   ok = S.R.geo.timerFocus(ok, pages, S.timers, S.draft.settings, now);
+  ok = S.R.geo.mediaFocus(ok, pages);
+  const kick = S.R.geo.startKicks((S.kickPrev ||= {}), pages, S.timers, S.media);
   const areas = pages.map((p) => g.areaOf(p));
   const sticky = pages.map(() => false);
   const interrupt = pages.map((p) => !!(p.condition && p.condition.interrupt && validCond(p.condition))
@@ -614,7 +616,7 @@ function tickRotation(advance = true) {
   const r = S.rotation;
   const before = rotationItems();
   const oldVis = JSON.stringify(r.vis || []);
-  const { vis, gdur } = S.R.geo.rotate(r, { ok, sticky, interrupt, durs: pages.map((p) => p.duration), areas, advance });
+  const { vis, gdur } = S.R.geo.rotate(r, { ok, sticky, interrupt, durs: pages.map((p) => p.duration), areas, advance, kick });
   Object.assign(r, { vis, ok, gdur, areas });
   if (advance && oldVis !== JSON.stringify(vis) && animCfg().style !== "none") { S.trans = { prev: before, t0: performance.now() }; animate(); }
   updateTimeline();
@@ -1542,7 +1544,9 @@ function mediaGroups(base, area, ctx) {
       shown && row("Sofort zeigen", toggle(`${base}.interrupt`, () => resetRotation()), "Springt direkt auf den Mediaplayer, sobald Musik startet"),
       shown && row("Bei Pause noch zeigen", selectField(`${base}.pause_minutes`, [[0, "nein"], [1, "1 min"], [2, "2 min"], [5, "5 min"], [10, "10 min"], [30, "30 min"]]),
         "Wie lange die Seite nach dem Pausieren noch den Titel zeigt"),
-    ]),
+      shown && row("Nur den Mediaplayer zeigen", toggle(`${base}.exclusive`, () => { resetRotation(); render(); }),
+        "Solange Musik läuft, pausieren alle anderen Seiten – laufende Timer wechseln sich mit der Musik ab"),
+    ], shown && o.exclusive ? "Ein Timer mit „Nur diesen Timer zeigen“ hat immer Vorrang: Solange er läuft, ist nur der Timer zu sehen, danach kommt die Musik zurück." : undefined),
     group("Stil", [
       el("div", { class: "row", style: { display: "block" } }, el("div", { class: "seg wrap" }, Object.entries(MEDIA_STYLE_NAMES).map(([v, l]) =>
         el("button", { class: v === st ? "on" : "", onclick: () => change(`${base}.style`, v, true) }, l))),

@@ -2220,11 +2220,15 @@ def generate(cfg: dict, units: dict | None = None, secrets_inline: bool = False)
             t, dm = f"{pids[n]}_t", timer_done_ms(o)
             extra = f" || (id({t}_done) != 0 && now + 1 - id({t}_done) < {dm}u)" if dm else ""
             conds_cpp.append(f"ok[{n}] = ok[{n}] && (id({t}_rem) > 0{extra});\n")
+            # 3.8: „Sofort zeigen“ auch, wenn ein neuer Timer startet, während noch „FERTIG“ steht
+            conds_cpp.append(f"{{ static bool pr = false; bool rn = id({t}_rem) > 0; if (rn && !pr) kick[{n}] = true; pr = rn; }}\n")
         # 3.7: Mediaplayer nur, solange Musik läuft (+ kurz nach dem Pausieren)
         if p["type"] == "media" and o.get("only_playing", True):
             m, pm = f"{pids[n]}_m", media_pause_ms(o)
             extra = f" || (id({m}_ps) != 0 && now + 1 - id({m}_ps) < {pm}u)" if pm else ""
             conds_cpp.append(f"ok[{n}] = ok[{n}] && (id({m}_st) == 1{extra});\n")
+            # 3.8: „Sofort zeigen“ bei jedem Start der Musik – auch nach einer Pause
+            conds_cpp.append(f"{{ static int pv = 0; int sv = id({m}_st); if (sv == 1 && pv != 1) kick[{n}] = true; pv = sv; }}\n")
 
     out = [f"""# ------------------------------------------------------------
 # Automatisch erzeugt von PixelPanel Studio {VERSION}.
@@ -2476,6 +2480,22 @@ for (int i = 0; i < N; i++) ok[i] = (i == FX[pick]);
 }}
 }}
 """
+    # 3.8: Mediaplayer im Vordergrund – solange Musik läuft, nur Musik (+ laufende Timer, die wechseln sich ab).
+    # Kommt nach dem Timer-Vordergrund: ein „Nur diesen Timer zeigen“-Timer gewinnt immer.
+    mexcl = [n for n, p in enumerate(pages) if p["type"] == "media" and (p.get("options") or {}).get("only_playing", True)
+             and (p.get("options") or {}).get("exclusive")]
+    if mexcl:
+        keep = ", ".join("true" if n in mexcl or (p["type"] == "timer" and (p.get("options") or {}).get("only_running", True)) else "false"
+                         for n, p in enumerate(pages))
+        focus_cpp += f"""// Mediaplayer im Vordergrund (laufende Timer wechseln sich mit der Musik ab)
+{{
+static const int MX[] = {{{", ".join(str(n) for n in mexcl)}}};
+static const bool MKEEP[] = {{{keep}}};
+bool mon = false;
+for (int k = 0; k < {len(mexcl)}; k++) if (ok[MX[k]]) mon = true;
+if (mon) for (int i = 0; i < N; i++) ok[i] = ok[i] && MKEEP[i];
+}}
+"""
     quiet_win = ""
     if q["enabled"]:
         quiet_win = f"""if (id(quiet_on).state) {{
@@ -2508,12 +2528,13 @@ const bool sticky[] = {{{sticky}}};
 const bool interrupt[] = {{{interrupts}}};
 int durs[] = {{{", ".join(f"(int) id({pid}_dur).state" for pid in pids)}}};
 bool ok[] = {{{", ".join(f"id({pid}_en).state" for pid in pids)}}};
+bool kick[N] = {{false}};
 uint32_t now = millis();
 {timers_cpp}
 {"".join(conds_cpp)}
 {quiet_cpp}{focus_cpp}int lead = id(page_lead);
 for (int i = 0; i < N; i++) {{
-if (ok[i] && !was_ok[i] && interrupt[i] && i != lead) {{ lead = i; id(page_elapsed) = 0; break; }}
+if (ok[i] && (!was_ok[i] || kick[i]) && interrupt[i] && (i != lead || kick[i])) {{ lead = i; id(page_elapsed) = 0; break; }}
 }}
 for (int i = 0; i < N; i++) was_ok[i] = ok[i];
 auto next_lead = [&](int from) -> int {{

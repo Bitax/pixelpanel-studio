@@ -1,6 +1,6 @@
 FROM ghcr.io/home-assistant/base:latest
 
-ARG PIXELPANEL_VERSION=3.7
+ARG PIXELPANEL_VERSION=3.8
 
 # Python + the small web-server dependencies (Pillow: cover colour for the media player page) (ESPHome itself is NOT installed:
 # firmware is compiled by the ESPHome app in Home Assistant)
@@ -26,6 +26,6 @@ ENTRYPOINT [ "/opt/venv/bin/python", "server.py", "--no-browser" ]
 CMD [ ]
 
 LABEL \
-  io.hass.version="3.7" \
+  io.hass.version="3.8" \
   io.hass.type="app" \
   io.hass.arch="aarch64|amd64"

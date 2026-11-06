@@ -157,7 +157,7 @@ PAGE_TEMPLATES = {
     # 3.7: Mediaplayer – Titel, Interpret, Spielzeit in fünf animierten Stilen
     "media": {"name": "Mediaplayer", "duration": 20, "options": {
         "entity": "", "style": "classic", "color_mode": "style", "accent": "", "color": "#ffffff",
-        "only_playing": True, "interrupt": True, "pause_minutes": 2}},
+        "only_playing": True, "interrupt": True, "pause_minutes": 2, "exclusive": False}},
     "stack": {"name": "Stapel", "duration": 20, "options": {"layout": "", "fields": [], "dividers": True}},
 }
 SCROLL_OPTS = {"overflow": "scroll", "scroll_speed": "normal", "scroll_loop": "pause"}

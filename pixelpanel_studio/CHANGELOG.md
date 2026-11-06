@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.8 – music in the foreground
+
+- **New:** “Show only the media player” – while music plays, all other pages pause; running timers take turns with the music, a timer with “Show only this timer” comes first
+- **Fix:** “Show immediately” also jumps when music continues after a pause, and when a new timer starts while “DONE” is still shown
+
 ## 3.7 – media player
 
 - **Media player page:** title, artist and play time from Spotify & co. in five animated styles (Classic, Ambient, Vinyl, Neon frame, Stardust) – appears as soon as music plays, accent colour also from the album cover
