@@ -80,6 +80,10 @@ const PAGE_META = {
   chart: { title: "Verlauf", color: "#64d2ff", icon: SVG.chart, sub: "Diagramm als Linie oder Balken – z. B. Temperatur der letzten 24 h oder Strompreis-Prognose" },
   stack: { title: "Stapel", color: "#ff375f", icon: SVG.stack, sub: "Mehrere Seiten gleichzeitig – z. B. links Wetter, rechts Uhr" },
 };
+// 3.9: Erweiterungen (erweiterungen/<id>/studio.js) bringen eigene Seitentypen mit
+const EXT = (typeof PixelPanelExt !== "undefined" ? PixelPanelExt.list() : []).filter((e) => e.meta && !(e.type in PAGE_META));
+for (const e of EXT) PAGE_META[e.type] = { title: e.meta.title || e.type, color: e.meta.color || "#8e8e93", icon: e.meta.icon || SVG.value, sub: e.meta.sub || "", ext: true };
+const extOf = (type) => EXT.find((e) => e.type === type) || null;
 const pageColor = (p) => PAGE_META[p.type].color;
 const pageSvg = (p) => PAGE_META[p.type].icon;
 
@@ -125,14 +129,34 @@ const fmtA = (a) => a.toLocaleString(LOCALE, { minimumFractionDigits: 1, maximum
 function frame(items, trans, now) {
   const g = geom();
   const pagesById = Object.fromEntries(S.draft.pages.map((p) => [p.id, p]));
-  const { buf, acc, info, scrolled, long } = S.R.renderFrame(g.W, g.H, items, { now: now || new Date(), states: states(), geom: g, pagesById, timers: timerView(), media: mediaView(), mediaColors: S.mediaColors, lang: S.draft.settings.panel_lang, time12: S.draft.settings.time_format === "12",
+  let { buf, acc, info, scrolled, long, bar } = S.R.renderFrame(g.W, g.H, items, { now: now || new Date(), states: states(), geom: g, pagesById, timers: timerView(), media: mediaView(), mediaColors: S.mediaColors, lang: S.draft.settings.panel_lang, time12: S.draft.settings.time_format === "12",
     ms: now ? now.getTime() : Date.now(), history: histFor(items, trans), night: !now && !!S.quiet && S.quiet.mode === 3 }, trans);
+  // Haustier (nur in den Live-Vorschauen, nicht beim Ausmessen)
+  const pet = S.draft.settings.pet;
+  if (!now && pet && pet.on && hasPet() && !(items || []).some((it) => it.page && it.page.pet_hide)) {
+    acc += PixelPet.step(S.petState || (S.petState = PixelPet.create()),
+      { W: g.W, H: g.H, kind: pet.kind, bar, timerDone: petTimerDone(), night: !!S.quiet && S.quiet.mode === 3, ms: Date.now() }, buf);
+    scrolled = true;  // weiterzeichnen, solange es läuft
+  }
   const pw = power();
   const cap = S.R.geo.brightnessCap(acc, pw.i_px, pw.amp, pw.idle);
   const user = S.draft.settings.brightness;
   const eff = S.draft.active ? Math.max(1, Math.min(user, cap)) : 0;
   const amps = S.R.geo.needAmps(acc, pw.i_px) * eff / 255 + pw.idle + S.boot.geo.espReserve;
   return { buf, acc, cap, eff, amps, info, scrolled, long, limited: cap < user, fullNeed: S.R.geo.needAmps(acc, pw.i_px) };
+}
+
+const hasPet = () => typeof PixelPet !== "undefined";
+// Haustier: Timer ist gerade fertig geworden (lief eben noch, jetzt 0) → 5 s Freude
+function petTimerDone() {
+  const last = S.petRem || (S.petRem = {});
+  let hit = false;
+  for (const [k, m] of Object.entries(timerView())) {
+    const r = m ? m.rem : -1;
+    if (last[k] > 0 && r === 0) hit = true;
+    last[k] = r;
+  }
+  return hit;
 }
 
 // Verlauf-Seiten: Vorschau-Daten aus der HA-Historie (alle 2 Minuten neu)
@@ -1009,7 +1033,7 @@ function choosePageType() {
     el("div", { class: "sheet" },
       el("div", { class: "sheet-head" }, el("h3", {}, "Neue Seite"), el("div", { style: { color: "var(--text-2)" } },
         "Jede Seite kann jede Entität aus Home Assistant nutzen. Tipp: Unter „Geräte & Entitäten“ macht der ＋-Knopf aus jeder Entität direkt eine Seite.")),
-      el("div", { class: "sheet-body" }, el("div", { class: "card" }, ["value", "entity", "list", "timer", "media", "weather", "clock", "marquee", "calendar", "chart", "stack"].map(card))),
+      el("div", { class: "sheet-body" }, el("div", { class: "card" }, ["value", "entity", "list", "timer", "media", "weather", "clock", "marquee", "calendar", "chart", "stack", ...EXT.map((e) => e.type)].map(card))),
       el("div", { class: "sheet-foot" }, el("button", { class: "btn", onclick: close }, "Abbrechen"))));
   document.body.append(ov);
 }
@@ -1077,7 +1101,8 @@ function versionBanner() {
   const pv = panelVersion();
   if (!pv || pv === S.boot.version) return null;
   return el("div", { class: "banner warn" }, el("div", {}, el("b", {}, `Auf dem Panel läuft noch Version ${pv}`),
-    `Das Studio ist schon auf ${S.boot.version}. Neue Funktionen und Fehlerbehebungen kommen erst mit „Übernehmen & aufs Panel“ auf den ESP.`));
+    `Das Studio ist schon auf ${S.boot.version}. Neue Funktionen und Fehlerbehebungen kommen erst mit „Übernehmen & aufs Panel“ auf den ESP.`),
+    el("button", { class: "btn primary", style: { marginTop: "8px" }, onclick: () => startDeploy() }, "Jetzt aufs Panel übertragen"));
 }
 
 // ================================================================ Sidebar
@@ -1153,11 +1178,19 @@ function viewOverview() {
             oninput: (e) => quickSet({ brightness: +e.target.value }) })),
           row("Ruhezeit", el("button", { class: "btn", onclick: () => go("settings") }, "Einstellen"), quietSummary()),
         ], "Beides wirkt sofort, ohne Speichern. Du kannst es auch direkt in Home Assistant schalten („Anzeige“, „Helligkeit“, „Nächste Seite“)."),
-        group("Seiten & Reihenfolge", [...list, el("button", { class: "row pick", style: { color: "var(--accent)" }, onclick: choosePageType }, "＋ Seite hinzufügen")], en.length > 1
+        S.draft.settings.pet ? group("Haustier", [
+          row("Haustier", toggle("settings.pet.on", () => render()), "Läuft unten übers Panel und springt ab und zu auf Balken"),
+          S.draft.settings.pet.on ? row("Tier", seg("settings.pet.kind", [["cat", "Katze"], ["dog", "Hund"]])) : null,
+        ].filter(Boolean), "Kommt mit „Übernehmen & aufs Panel“ aufs Panel. Auf einzelnen Seiten kannst du es in den Einstellungen der Seite ausblenden.") : null,
+        group("Seiten & Reihenfolge", [...list, el("button", { class: "row pick", style: { color: "var(--accent)" }, onclick: choosePageType }, "＋ Seite hinzufügen"),
+          (S.draft.ruhend || []).length ? row(`💤 ${S.draft.ruhend.length} Seite${S.draft.ruhend.length > 1 ? "n ruhen" : " ruht"}`, null,
+            "Ihre Erweiterung ist gerade nicht installiert – sobald sie wieder da ist, sind die Seiten mit allen Einstellungen zurück.") : null].filter(Boolean), en.length > 1
           ? `Rotation: ${en.map((p) => p.name + (validCond(p.condition) ? "*" : "")).join(" → ")} → wieder von vorn · ein Durchlauf dauert ${fmtDur(en.reduce((a, p) => a + p.duration, 0))}.${en.some((p) => validCond(p.condition)) ? " * = nur wenn die Bedingung erfüllt ist." : ""}`
           : en.length === 1 ? "Nur eine Seite aktiv – sie bleibt dauerhaft stehen." : "Aktiviere mindestens eine Seite."))));
 }
 function summary(p) {
+  const ex = extOf(p.type);
+  if (ex) { try { return ex.summary ? ex.summary(p, extApi()) : PAGE_META[p.type].sub; } catch (e) { return PAGE_META[p.type].title; } }
   const o = p.options;
   const name = (eid) => (eid ? (S.byId[eid] ? S.byId[eid].name : eid) : null);
   if (p.type === "clock" && o.style === "analog") return `Analog${o.show_seconds ? " · Sekundenzeiger" : ""}`;
@@ -1209,6 +1242,8 @@ function viewPage(id) {
       row("Seite aktiv", toggle(`pages.${idx}.enabled`, () => { resetRotation(); renderSidebar(); }), "Nimmt an der Rotation teil"),
       row("Anzeigedauer", durationField(p)),
       row("Bedingung", condChip(p), "Seite nur zeigen, wenn …"),
+      (S.draft.settings.pet || {}).on ? row("Haustier", el("label", { class: "switch" }, el("input", { type: "checkbox", checked: !p.pet_hide,
+        onchange: (e) => { change(`pages.${idx}.pet_hide`, !e.target.checked); renderPanels(); } }), el("span")), "Darf auf dieser Seite herumlaufen") : null,
       el("div", { class: "row" }, el("div", { class: "label" }), el("button", { class: "btn danger", onclick: () => deletePage(p.id) }, "Seite löschen")),
     ]));
   const right = p.type === "stack" ? stackEditor(p, idx) : optionGroups(p.type, base, geom().areaOf(p), { key: p.id, isPage: true });
@@ -1566,8 +1601,24 @@ function mediaGroups(base, area, ctx) {
     ]),
   ].filter(Boolean);
 }
+// Helfer für Erweiterungen im Editor (studio.js → groups(base, area, ctx, A, tf))
+function extApi() {
+  return { el, group, row, toggle, textField, colorField, selectField, seg, sizeRows, placeRow, iconRows, animRows, getPath, setPath, S,
+    render: () => renderPanels(), change: (path, v, full) => change(path, v, full),
+    entityRow(base, key, { label = "Entität", prefer, title = "Entität auswählen", sub } = {}) {
+      const o = getPath(S.draft, base) || {};
+      return row(label, el("button", { class: "entity-btn" + (o[key] ? "" : " empty"), title: o[key] || "",
+        onclick: () => openPicker({ prefer, current: o[key], title, onpick: (v) => { if (v) change(`${base}.${key}`, v, true); } }) },
+        el("span", { class: "t" }, o[key] ? (S.byId[o[key]] ? S.byId[o[key]].name : o[key]) : "Auswählen …"), el("span", { class: "chev", html: SVG.chev })), sub);
+    } };
+}
 function optionGroupsFor(type, base, area, ctx, tf) {
   const o = getPath(S.draft, base);
+  const ex = extOf(type);
+  if (ex) {
+    try { return (ex.groups ? ex.groups(base, area, ctx, extApi(), tf) : []).filter(Boolean); }
+    catch (e) { console.warn(e); return [group("Erweiterung", [row("Fehler in der Erweiterung", null, String(e.message || e))])]; }
+  }
   if (type === "media") return [...mediaGroups(base, area, ctx)];
   if (type === "timer") {
     const colors = group("Farben", [row("Hauptfarbe", colorField(`${base}.color`)), row("Akzentfarbe", colorField(`${base}.accent`), "Titel, Balken und „FERTIG“")]);
@@ -2693,7 +2744,9 @@ function updateSavebar() {
 }
 async function updatePlan() {
   const r = await api("/api/plan", { method: "POST", body: JSON.stringify(S.draft) });
-  S.needsFlash = r.needs_flash !== false;
+  // 3.9: läuft auf dem Panel eine andere Firmware (z. B. eine Testversion), muss neu aufgespielt werden – nicht nur live
+  const pv = panelVersion();
+  S.needsFlash = r.needs_flash !== false || !!(pv && pv !== S.boot.version);
   const apply = $("#btn-apply");
   apply.textContent = S.needsFlash ? "Übernehmen & aufs Panel" : "Live übernehmen";
   $("#savebar span").textContent = S.needsFlash

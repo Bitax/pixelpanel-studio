@@ -1,0 +1,3 @@
+{ "id": "wortuhr", "type": "wordclock", "name": "Wortuhr", "version": 1, "duration": 30, "scroll": false,
+  "options": { "raster": "auto", "color": "#ffd27f", "hour_color_on": false, "hour_color": "#5ac8fa",
+               "rest": "low", "dots": true, "full_hour": true, "speech": "standard" } }

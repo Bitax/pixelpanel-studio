@@ -1,0 +1,21 @@
+{
+  "id": "streamstatus",
+  "type": "stream_status",
+  "name": "Stream-Status",
+  "version": 1,
+  "duration": 20,
+  "options": {
+    "style": "list",
+    "channels": [],
+    "order": "manual",
+    "offline": "hide",
+    "empty": "hide",
+    "flash": true,
+    "interrupt": false,
+    "fade": true,
+    "hold_top": 3,
+    "hold_bottom": 3,
+    "speed_down": 8,
+    "speed_up": 32
+  }
+}

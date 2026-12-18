@@ -702,6 +702,7 @@
           const room = s.DW - w;
           let x = ha === 1 ? Math.trunc(room / 2) : ha === 0 ? Math.min(M, room) : room - Math.min(M, room);
           if (l.bar >= 0) {
+            if (s.TX === 0 && s.TY === 0 && w > (s.pbW || 0)) { s.pbX = s.OX + x; s.pbY = s.OY + y; s.pbW = w; s.pbH = h; s.pbF = l.bar > 0 ? Math.trunc(w * l.bar / 1000) : 0; }  // fürs Haustier
             s.FR(x, y, w, h, [38, 38, 40]);
             if (l.bar > 0) s.FR(x, y, Math.trunc(w * l.bar / 1000), h, l.c);
           } else {
@@ -1474,6 +1475,13 @@
         }
       },
     };
+    // 3.9: Erweiterungen zeichnen ihre Vorschau selbst – mit denselben Helfern wie die eingebauten Seiten
+    const extHelpers = { hex, asciiText, stStr, attrStr, unitOf, isNum, numFmt, word, mk, layArgs, sizeOf, placeOf, tscOf, icons, GREY,
+      dateStr: (t) => dateStr(t), lang: () => (T === PT.en ? "en" : "de") };
+    for (const e of ((root.PixelPanelExt && root.PixelPanelExt.list()) || [])) {
+      if (typeof e.draw !== "function" || pages[e.type]) continue;
+      pages[e.type] = (s, o, ctx) => { try { return e.draw(s, o, ctx, extHelpers); } catch (err) { console.warn("Vorschau", e.type, err); } };
+    }
 
     // Wie viele Listeneinträge passen in einen Bereich (für die Oberfläche)
     function listFit(w, h, title, n, pref) {
@@ -1632,7 +1640,7 @@
           }
           Object.assign(s, { TX: 0, TY: 0, GX0: 0, GY0: 0, GX1: W, GY1: H, AL: 255 });
         }
-        return { buf: s.buf, acc: s.acc, info, scrolled: !!s.scrolled || !!s.anim, long: !!s.long };
+        return { buf: s.buf, acc: s.acc, info, scrolled: !!s.scrolled || !!s.anim, long: !!s.long, bar: s.pbW ? { x: s.pbX, y: s.pbY, w: s.pbW, h: s.pbH, f: s.pbF } : null };
       },
     };
   }

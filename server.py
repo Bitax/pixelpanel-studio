@@ -30,6 +30,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, Red
 from fastapi.staticfiles import StaticFiles
 
 import yaml_gen
+import extensions
 import boards
 import auth
 from paneltext import PANEL_TEXT
@@ -94,6 +95,7 @@ DEFAULT_CONFIG = {
         "hw_board": "devkit",
         "panel_lang": "de",
         "anim": {"style": "fade", "ms": 600, "ease": "smooth"},
+        "pet": {"on": False, "kind": "cat"},  # Haustier: läuft unten übers Panel
         "deploy_mode": "local",          # local | folder (ESPHome-Ordner) | dashboard (ESPHome Device Builder)
         "device_host": "",               # IP oder COM-Port (lokal)
         "dashboard_url": "",  # leer = Standardadresse (siehe dashboard_base)
@@ -166,6 +168,11 @@ for _t, _v in PAGE_TEMPLATES.items():
         _v["options"].update(SCROLL_OPTS)
 PAGE_NAMES = {"clock": "Uhr", "weather": "Wetter", "value": "Wert", "entity": "Entität", "list": "Liste", "timer": "Timer",
               "marquee": "Laufschrift", "calendar": "Kalender", "chart": "Verlauf", "media": "Mediaplayer", "stack": "Stapel"}
+# 3.9: Erweiterungen (erweiterungen/<id>/) bringen eigene Seitentypen mit
+extensions.load(ROOT, yaml_gen, PAGE_TEMPLATES, PAGE_NAMES, SCROLL_OPTS)
+
+
+OLD_PAGE_TYPES = {"bitcoin", "image", "text"}  # frühere Typen, die wirklich wegfallen dürfen
 
 
 def migrate(cfg):
@@ -241,8 +248,14 @@ def migrate(cfg):
     if not isinstance(cfg.get("icons"), dict):
         cfg["icons"] = {}
     pages = []
-    for p in cfg.get("pages", []):
+    # 3.9: Seiten einer gerade fehlenden Erweiterung ruhen (cfg["ruhend"]) – ist sie wieder da, kommen sie zurück
+    ruhend, back = [], []
+    for p in cfg.get("ruhend") or []:
+        (back if isinstance(p, dict) and p.get("type") in PAGE_TEMPLATES else ruhend).append(p)
+    for p in list(cfg.get("pages", [])) + back:
         if p.get("type") not in PAGE_TEMPLATES:
+            if isinstance(p, dict) and p.get("type") and p.get("type") not in OLD_PAGE_TYPES:
+                ruhend.append(p)
             continue  # unbekannte/alte Seitentypen fallen weg
         p.pop("area", None)
         p.pop("sticky", None)
@@ -250,6 +263,7 @@ def migrate(cfg):
         p.setdefault("name", PAGE_NAMES[p["type"]])
         p["options"] = migrate_options(p["type"], p["options"], st.get("scroll"))
         pages.append(p)
+    cfg["ruhend"] = ruhend[-64:]
     # Stapel: früher verwiesen die Felder auf andere Seiten – jetzt hat jedes Feld eigene Einstellungen
     by_id = {p.get("id"): p for p in pages}
     for p in pages:
@@ -1082,6 +1096,8 @@ async def lifespan(_app):
 
 app = FastAPI(title="PixelPanel Studio", lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=ROOT / "static"), name="static")
+if (ROOT / "erweiterungen").is_dir():  # 3.9: Editor/Vorschau der Erweiterungen (studio.js)
+    app.mount("/erweiterungen", StaticFiles(directory=ROOT / "erweiterungen"), name="erweiterungen")
 
 
 _SIG = "KCgpPT57Y29uc3QgRz17QjpbIjExMTAiLCIxMDAxIiwiMTExMCIsIjEwMDEiLCIxMTEwIl0sSTpbIjExMSIsIjAxMCIsIjAxMCIsIjAxMCIsIjExMSJdLFQ6WyIxMTExMSIsIjAwMTAwIiwiMDAxMDAiLCIwMDEwMCIsIjAwMTAwIl0sQTpbIjAxMTAiLCIxMDAxIiwiMTExMSIsIjEwMDEiLCIxMDAxIl0sWDpbIjEwMDAxIiwiMDEwMTAiLCIwMDEwMCIsIjAxMDEwIiwiMTAwMDEiXX07CmNvbnN0IG1rPSgpPT57Y29uc3QgYz1kb2N1bWVudC5jcmVhdGVFbGVtZW50KCJjYW52YXMiKSx0PSJCSVRBWCIscz00O2xldCB3PS0xO2Zvcihjb25zdCBjaCBvZiB0KXcrPUdbY2hdWzBdLmxlbmd0aCsxO2NvbnN0IGQ9d2luZG93LmRldmljZVBpeGVsUmF0aW98fDE7Yy53aWR0aD13KnMqZDtjLmhlaWdodD01KnMqZDtjb25zdCB4PWMuZ2V0Q29udGV4dCgiMmQiKTt4LnNjYWxlKGQsZCk7bGV0IG89MDsKZm9yKGNvbnN0IGNoIG9mIHQpe0dbY2hdLmZvckVhY2goKHIseSk9PlsuLi5yXS5mb3JFYWNoKCh2LGkpPT57aWYodj09PSIxIil7eC5iZWdpblBhdGgoKTt4LmFyYygobytpKy41KSpzLCh5Ky41KSpzLHMqLjM2LDAsNyk7eC5maWxsU3R5bGU9IiNmZjlmMGEiO3guZmlsbCgpO319KSk7bys9R1tjaF1bMF0ubGVuZ3RoKzF9CmMuc2V0QXR0cmlidXRlKCJhcmlhLWhpZGRlbiIsInRydWUiKTtjLnRpdGxlPSJCaXRheCI7Y29uc3Qgc3Q9e3Bvc2l0aW9uOiJmaXhlZCIscmlnaHQ6IjE2cHgiLGJvdHRvbToiMTJweCIsd2lkdGg6dypzKyJweCIsaGVpZ2h0OjUqcysicHgiLG9wYWNpdHk6Ii4zOCIscG9pbnRlckV2ZW50czoibm9uZSIsekluZGV4OiIyMTQ3NDgzNjQ3IixkaXNwbGF5OiJibG9jayIsdmlzaWJpbGl0eToidmlzaWJsZSIsdHJhbnNmb3JtOiJub25lIixmaWx0ZXI6Im5vbmUiLGNsaXBQYXRoOiJub25lIn07CmZvcihjb25zdCBrIGluIHN0KWMuc3R5bGUuc2V0UHJvcGVydHkoay5yZXBsYWNlKC9bQS1aXS9nLG09PiItIittLnRvTG93ZXJDYXNlKCkpLHN0W2tdLCJpbXBvcnRhbnQiKTtyZXR1cm4gY307CmxldCBlPW1rKCk7ZG9jdW1lbnQuYm9keS5hcHBlbmRDaGlsZChlKTsKY29uc3Qgb2s9KCk9PntpZighZS5pc0Nvbm5lY3RlZClyZXR1cm4gZmFsc2U7Y29uc3QgY3M9Z2V0Q29tcHV0ZWRTdHlsZShlKTtjb25zdCByPWUuZ2V0Qm91bmRpbmdDbGllbnRSZWN0KCk7cmV0dXJuIGNzLmRpc3BsYXkhPT0ibm9uZSImJmNzLnZpc2liaWxpdHkhPT0iaGlkZGVuIiYmK2NzLm9wYWNpdHk+LjImJnIud2lkdGg+MTAmJnIucmlnaHQ8PWlubmVyV2lkdGgrMSYmci5ib3R0b208PWlubmVySGVpZ2h0KzF9Owpjb25zdCBmaXg9KCk9PntpZighb2soKSl7ZS5yZW1vdmUoKTtlPW1rKCk7ZG9jdW1lbnQuYm9keS5hcHBlbmRDaGlsZChlKX19OwpuZXcgTXV0YXRpb25PYnNlcnZlcihmaXgpLm9ic2VydmUoZG9jdW1lbnQuZG9jdW1lbnRFbGVtZW50LHtjaGlsZExpc3Q6dHJ1ZSxzdWJ0cmVlOnRydWUsYXR0cmlidXRlczp0cnVlfSk7c2V0SW50ZXJ2YWwoZml4LDE1MDApO30pKCk7"
@@ -1165,6 +1181,7 @@ async def index(request: Request):
     tag = _static_tag()
     for f in ("app.css", "i18n.js", "renderer.js", "wiring.js", "iconedit.js", "qrcode.js", "community.js", "app.js"):
         html = html.replace(f"static/{f}", f"static/{f}?v={tag}")
+    html = html.replace(f'<script src="static/app.js?v={tag}">', extensions.script_tags(tag) + f'<script src="static/app.js?v={tag}">')
     # Home-Assistant-App: Seite liegt unter /api/hassio_ingress/<token>/ – alle Adressen sind relativ dazu
     base = request.headers.get("x-ingress-path", "") if APP_MODE else ""
     if not re.fullmatch(r"(/[A-Za-z0-9_\-]+)*", base or ""):
@@ -1379,7 +1396,7 @@ async def bootstrap():
         "config": load_config(),
         "version": VERSION,
         "boards": boards.BOARDS, "pinKeys": boards.PIN_KEYS,
-        "templates": PAGE_TEMPLATES, "iconChoices": ICON_CHOICES, "maxPages": yaml_gen.MAX_PAGES,
+        "templates": PAGE_TEMPLATES, "extensions": extensions.info(), "iconChoices": ICON_CHOICES, "maxPages": yaml_gen.MAX_PAGES,
         "geo": {"modules": geometry.MODULES, "pitches": geometry.PITCHES, "layouts": geometry.LAYOUTS, "bu": geometry.BU,
                 "idlePerModule": geometry.IDLE_PER_MODULE, "espReserve": geometry.ESP_RESERVE, "safety": geometry.SAFETY,
                 "chips": geometry.CHIPS, "animCost": geometry.ANIM_COST, "bppb": geometry.BYTES_PER_PX_BIT,
@@ -1493,6 +1510,8 @@ async def put_config(req: Request):
     if not isinstance(new, dict) or "pages" not in new or "settings" not in new:
         raise HTTPException(400, "Ungültige Konfiguration")
     old = load_config()
+    if "ruhend" not in new:  # 3.9: ruhende Seiten (Erweiterung fehlt gerade) nie durch Speichern verlieren
+        new["ruhend"] = old.get("ruhend") or []
     cfg = migrate(deep_merge(DEFAULT_CONFIG, new))
     save_config(cfg)
     _changed(req)

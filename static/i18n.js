@@ -1397,6 +1397,13 @@ const I18N_EN = {
 "Für die Coverfarbe fehlt auf diesem PC das Python-Paket Pillow (pip install pillow).": "The cover colour needs the Python package Pillow on this PC (pip install pillow).",
 "Braucht ein laufendes Studio (in der Home-Assistant-App läuft es immer) – nach dem Ändern einmal „Übernehmen & aufs Panel“": "Needs a running Studio (the Home Assistant app always runs) – after changing it press “Apply & upload to panel” once",
 "⚠︎ Mediaplayer fehlt": "⚠︎ Media player missing",
+"Haustier": "Pet",
+"Tier": "Animal",
+"Katze": "Cat",
+"Hund": "Dog",
+"Läuft unten übers Panel und springt ab und zu auf Balken": "Walks along the bottom of the panel and now and then jumps onto bars",
+"Kommt mit „Übernehmen & aufs Panel“ aufs Panel. Auf einzelnen Seiten kannst du es in den Einstellungen der Seite ausblenden.": "Goes onto the panel with “Apply & upload to panel”. You can hide it on single pages in the page settings.",
+"Darf auf dieser Seite herumlaufen": "May walk around on this page",
 },
 "tpl": {
 "Standard für {0}: {1}": "Default for {0}: {1}",

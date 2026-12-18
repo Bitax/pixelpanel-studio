@@ -2,6 +2,17 @@
 
 All notable changes to PixelPanel Studio. *Deutsch weiter unten.*
 
+## 3.9 – extensions
+
+### New
+- **New: stopwatch** – counts how long an entity has been on, open or active, and keeps the right time after a panel restart
+- **New: pet** – a pixel cat or pixel dog walks along the bottom of the panel, now and then jumps onto the filled part of the bar, sometimes looks at you with a heart and celebrates when a timer ends (Overview → Pet, can be hidden per page)
+- **New: word clock** – shows the time in glowing words (“IT IS TWENTY PAST THREE”), with minute dots, a matching grid for 1 to 4 panels, in German or English depending on the panel language
+- **New: Stream status** – shows which Twitch channels are live right now, with viewers and stream time (two-line list or split, smooth scrolling, “LIVE!” when a stream starts)
+- **New: life counter** – how old your family is exactly (years, months, weeks, days, with time of birth also hours and minutes) as a family photo with your own pixel figures; styles family photo, spotlight, portrait card and compact list; on birthdays a crown, party hats, cake and confetti
+- **Extensions:** new page types can now come as their own folder (`erweiterungen/`) – the groundwork for faster, smaller updates. If an extension is missing, its pages rest and come back with all settings once it is there again
+- **Outdated firmware:** if the panel runs a different version than the Studio, “Apply & send to panel” now always flashes the firmware (before, it could stay at “Apply live”). The notice has its own button for it
+
 ## 3.8 – music in the foreground
 
 ### New
@@ -107,6 +118,16 @@ Internal test versions (not published).
 ---
 
 ## Deutsch
+
+### 3.9 – Erweiterungen
+
+- **Neu: Stoppuhr** – zählt, wie lange eine Entität schon an, offen oder aktiv ist, und läuft nach einem Neustart des Panels richtig weiter
+- **Neu: Haustier** – eine Pixel-Katze oder ein Pixel-Hund läuft unten übers Panel, springt ab und zu auf den gefüllten Teil des Balkens, schaut dich manchmal mit Herz an und freut sich, wenn ein Timer endet (Übersicht → Haustier, pro Seite ausblendbar)
+- **Neu: Wortuhr** – zeigt die Uhrzeit in leuchtenden Wörtern („ES IST ZWANZIG NACH DREI“), mit Minutenpunkten, passendem Raster für 1 bis 4 Panels und auf Deutsch oder Englisch je nach Panel-Sprache
+- **Neu: Stream-Status** – zeigt, welche Twitch-Kanäle gerade live sind, mit Zuschauern und Streamzeit (Doppelzeile oder Zweiteiler, weiches Scrollen, „LIVE!“ beim Stream-Start)
+- **Neu: Lebensanzeige** – wie alt deine Familie genau ist (Jahre, Monate, Wochen, Tage, mit Geburtszeit auch Stunden und Minuten) als Familienfoto mit eigenen Pixel-Figuren; Stile Familienfoto, Scheinwerfer, Porträt-Karte und Kompakt-Liste; am Geburtstag Krone, Partyhüte, Kuchen und Konfetti
+- **Neu: Erweiterungen** – neue Seitentypen können jetzt als eigener Ordner (`erweiterungen/`) kommen. Das ist die Grundlage für schnellere, kleinere Updates. Fehlt eine Erweiterung, ruhen ihre Seiten und kommen mit allen Einstellungen zurück, sobald sie wieder da ist
+- **Ältere Firmware auf dem Panel:** Läuft auf dem Panel eine andere Version als im Studio, spielt „Übernehmen & aufs Panel“ die Firmware jetzt immer neu auf (vorher konnte es bei „Live übernehmen“ bleiben). Der Hinweis hat dafür einen eigenen Knopf
 
 ### 3.8 – Musik im Vordergrund
 

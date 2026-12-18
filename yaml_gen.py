@@ -121,6 +121,8 @@ int OVF = 0; uint32_t SMS = 35; bool STK = false;
 // Animationen: TX/TY verschieben alles, GX/GY = sichtbarer Bildschirmausschnitt, AL = Helligkeit 0..255
 int TX = 0, TY = 0, GX0 = 0, GY0 = 0, GX1 = 4096, GY1 = 4096, AL = 255;
 uint32_t ACC = 0;
+// Haustier: breitester Balken dieses Bildes in Bildschirm-Koordinaten (nicht während Verschiebe-Übergängen)
+int PBX = 0, PBY = 0, PBW = 0, PBH = 0, PBF = 0;
 // Nachtmodus: jede Farbe wird zu Rot in derselben Helligkeit (hellster Farbanteil)
 const bool NIGHT = id(q_night);
 // 3.7: Icons behalten nachts ihre Hell-Dunkel-Unterschiede (Mittelwert aus hellstem und dunkelstem Anteil),
@@ -408,6 +410,7 @@ if (w > lim(l) && !l.t.empty()) { l.t = fit(l.t, tw(l.t.c_str(), s) - (w - lim(l
 int room = DW - w;
 int x = ha == 1 ? room / 2 : ha == 0 ? std::min(M, room) : room - std::min(M, room);
 if (l.bar >= 0) {
+if (TX == 0 && TY == 0 && w > PBW) { PBX = OX + x; PBY = OY + y; PBW = w; PBH = h; PBF = l.bar > 0 ? w * l.bar / 1000 : 0; }
 FR(x, y, w, h, Color(38, 38, 40));
 if (l.bar > 0) FR(x, y, w * l.bar / 1000, h, l.c);
 } else {
@@ -859,6 +862,10 @@ class Ctx:
         self.time12 = False  # Uhrzeit-Format (Einstellungen → Allgemein → Zeit)
         self.charts = []  # (cid, Sekunden pro Balken, sensor-ausdruck) – Verlauf, im ESP aufgezeichnet
         self.medias = []  # (mid, options, {rolle: sensor-ausdruck}) – Mediaplayer (3.7)
+        # 3.9: Erweiterungen (erweiterungen/<id>/panel.py) melden hier, was sie zusätzlich brauchen
+        self.ext_globals = {}  # id -> (typ, startwert, behalten)
+        self.ext_steps = {}    # schlüssel -> C++ im 1-s-Takt (einmal je Schlüssel)
+        self.ext_render = {}   # schlüssel -> C++ vor den Seiten im Zeichnen (Hilfsfunktionen, einmal je Schlüssel)
 
     def sensor(self, sid, entity, attribute=None):
         # Sicherheit: nur gültige Namen landen in der Firmware-Datei (kein Einschleusen von YAML/C++)
@@ -890,6 +897,23 @@ class Ctx:
             src[k] = self.sensor(f"{mid}_h{k}", ent, attr)
         self.medias.append((mid, o, src))
         return mid, src
+
+    def glob(self, gid, typ="int", initial="0", restore=False):
+        """Erweiterung: eigene Variable auf dem ESP (bleibt zwischen den Sekunden erhalten)."""
+        if not re.fullmatch(r"[a-z][a-z0-9_]{0,40}", str(gid)) or not re.fullmatch(r"[A-Za-z0-9_:<>, ]{1,40}", str(typ)):
+            raise GenError(f"Erweiterung: ungültige Variable „{str(gid)[:40]}“")
+        if not re.fullmatch(r"[A-Za-z0-9_.\-]{1,40}", str(initial)):
+            raise GenError(f"Erweiterung: ungültiger Startwert für „{gid}“")
+        self.ext_globals[gid] = (str(typ), str(initial), bool(restore))
+        return f"id({gid})"
+
+    def step(self, key, code):
+        """Erweiterung: C++, das jede Sekunde läuft (z. B. Zähler weiterrechnen)."""
+        self.ext_steps.setdefault(str(key), str(code))
+
+    def render_code(self, key, code):
+        """Erweiterung: C++-Hilfen, die vor allen Seiten im Zeichnen stehen (z. B. eigene Zeichenfunktion)."""
+        self.ext_render.setdefault(str(key), str(code))
 
     def chart(self, cid, secs, expr):
         self.charts.append((cid, secs, expr))
@@ -1836,6 +1860,7 @@ if (is_num(r)) {{ id({c}_s) += strtof(r.c_str(), nullptr); id({c}_n)++; }}
 
 PAGES = {"clock": page_clock, "marquee": page_marquee, "calendar": page_calendar, "chart": page_chart, "weather": page_weather, "value": page_value, "entity": page_entity, "list": page_list, "timer": page_timer,
          "media": page_media, "stack": page_stack}
+EXT_VISIBLE = {}  # 3.9: Seitentyp -> visible(p, pid, h) aus einer Erweiterung (füllt extensions.py)
 
 
 # ---------------------------------------------------------------- Animationen (Seitenwechsel)
@@ -2166,6 +2191,222 @@ return i == n;
 """
 
 
+# ---------------------------------------------------------------- Haustier (Katze / Hund)
+# Ein kleines Tier läuft unten über das ganze Panel, bleibt stehen und schaut sich um, schaut dich manchmal
+# mit Herz an und springt auf den GEFÜLLTEN Teil des breitesten Balkens (der graue Teil existiert für das Tier
+# nicht). Liegt der Balken so tief, dass unten kein Platz ist, weicht es dem gefüllten Teil aus oder springt
+# hinauf. Endet ein Timer, hüpft es höchstens 5 s. Easter Egg: etwa alle 5 min ein Häufchen in einer Ecke,
+# das nach 1 min verschwindet; das Tier hält Abstand und springt darüber. Gleiche Logik: static/pet.js
+PET_SPRITES = {
+    "cat": {"a": ["......X.X", "X.....XXX", "X.....XEX", ".XXXXXXXX", ".XXXXXXX.", ".X.X.X.X."],
+            "b": ["......X.X", "X.....XXX", "X.....XEX", ".XXXXXXXX", ".XXXXXXX.", "X.X.X.X.."],
+            "f": ["......X.X", "X.....XXX", "X.....EXE", ".XXXXXXXX", ".XXXXXXX.", ".X.X.X.X."],
+            "c": {"X": (232, 134, 42), "E": (124, 252, 106)}},
+    "dog": {"a": ["......DXX.", "X.....DXEX", ".X....XXXX", ".XXXXXXX..", ".XXXXXXX..", ".X.X.X.X.."],
+            "b": ["......DXX.", "X.....DXEX", ".X....XXXX", ".XXXXXXX..", ".XXXXXXX..", "X.X.X.X..."],
+            "f": ["......DXXD", "X.....EXXE", ".X....XXXX", ".XXXXXXX..", ".XXXXXXX..", ".X.X.X.X.."],
+            "c": {"X": (176, 122, 69), "D": (107, 68, 35), "E": (255, 255, 255)}},
+}
+PET_PARTY_MS = 5000
+PET_POOP_MS = 60000
+
+
+def pet_cfg(s):
+    o = (s or {}).get("pet") or {}
+    return {"on": bool(o.get("on")), "kind": "dog" if o.get("kind") == "dog" else "cat"}
+
+
+def pet_cpp(s, pages, pids, cx, W, H):
+    """C++ für das Haustier – läuft nach dem Zeichnen aller Seiten als oberste Ebene."""
+    pc = pet_cfg(s)
+    if not pc["on"]:
+        return ""
+    sp = PET_SPRITES[pc["kind"]]
+    w = len(sp["a"][0])
+    rows = lambda k: ", ".join(cstr(r) for r in sp[k])
+    cols = "".join(f"case '{k}': c = Color({r}, {g_}, {b}); break; " for k, (r, g_, b) in sp["c"].items())
+    hide = 0
+    for n, p in enumerate(pages):
+        if p.get("pet_hide"):
+            hide |= 1 << n
+    done_expr = " ".join(f"if (id({t[0]}_done) > dn) dn = id({t[0]}_done);" for t in cx.timers)
+    return f"""
+// ---- Haustier (oberste Ebene, ganzes Panel)
+if ((id(vis_mask) & {hide}u) == 0u) {{
+OX = 0; OY = 0; DW = {W}; DH = {H}; TX = 0; TY = 0; GX0 = 0; GY0 = 0; GX1 = {W}; GY1 = {H}; AL = 255; ICN = false;
+static const char* const PSA[6] = {{{rows('a')}}};
+static const char* const PSB[6] = {{{rows('b')}}};
+static const char* const PSF[6] = {{{rows('f')}}};
+static const char* const POO[3] = {{"..Y.", ".XY.", "XXXX"}};
+const int PW = {w}, FY = {H} - 6, PP = 4, GAP = 3;
+// md: 0 laufen, 1 stehen/umschauen, 2 Hocke vor dem Sprung, 3 Sprung, 4 Abfedern, 5 Freude (Timer fertig),
+//     6 zur Ecke laufen, 7 Häufchen machen, 8 dich anschauen
+static float x = 4, y = FY, vx = 0, tx = 4, wt = 2, lk = 1, cr = 0, jp = 0, jx0 = 0, jy0 = 0, jx1 = 0, jy1 = 0, dist = 0, bl = 0, nb = 3, hop = 0, hv = 0, pt = 0, pf = 0, lt = 0, sq = 0, pcx = 0, ppx = -1;
+static int dir = 1, lvl = 0, md = 1, fr = 0, jto = 0, bx = 0, by = 0, bw = 0, bh = 0, bf = 0;
+static uint32_t last = 0, seen = 0, party0 = 0, pdn = 0, pp0 = 0, nxt = 0;
+uint32_t nw = millis();
+if (nw == 0) nw = 1;
+float dt = last ? (nw - last) / 1000.0f : 0.0f;
+if (dt > 0.1f) dt = 0.1f;
+last = nw;
+auto rnd = [](float a, float b) -> float {{ return a + (b - a) * (float) (rand() % 1000) / 1000.0f; }};
+auto clampf = [](float v, float a, float b) -> float {{ return v < a ? a : (v > b ? b : v); }};
+if (nxt == 0) nxt = nw + (uint32_t) (rnd(240, 360) * 1000);
+bool moved = lvl == 1 && PBW > 0 && abs(PBY - by) > 1;
+if (PBW > 0) {{ bx = PBX; by = PBY; bw = PBW; bh = PBH; bf = PBF; seen = nw; }}
+bool bar = seen != 0 && nw - seen < 800u;
+if (!bar) bf = 0;
+uint32_t dn = 0; {done_expr}
+if (dn > pdn) party0 = nw;
+pdn = dn;
+bool party = party0 != 0 && nw - party0 < {PET_PARTY_MS}u;
+if (ppx >= 0 && nw - pp0 > {PET_POOP_MS}u) ppx = -1;
+// Liegt der Balken tief, versperrt sein gefüllter Teil den Boden darunter
+bool blocked = bar && bf > 0 && by + bh > FY;
+float fmn = blocked ? bx + bf + 1 : 0;
+auto nearPoop = [&](float t) -> bool {{ return ppx >= 0 && t + PW + GAP > ppx && t < ppx + PP + GAP; }};
+auto floorOk = [&](float t) -> bool {{ return t >= fmn && t <= {W} - PW && !nearPoop(t); }};
+auto freeSpot = [&](float from) -> float {{
+for (int d = 0; d <= {W}; d++) {{ if (floorOk(from + d)) return from + d; if (floorOk(from - d)) return from - d; }}
+return -1;
+}};
+auto jumpTo = [&](float ax, float ay, int to, bool fast) {{ jx0 = x; jy0 = y; jx1 = ax; jy1 = ay; jto = to; dir = ax >= x ? 1 : -1; md = 2; cr = fast ? 0.07f : 0.22f; fr = 0; vx = 0; }};
+auto idle = [&](float a, float b) {{ md = 1; wt = rnd(a, b); lk = rnd(1.2f, 3.5f); vx = 0; fr = 0; }};
+auto pick = [&]() {{
+if (lvl == 0 && !party && nw >= nxt && ppx < 0) {{
+bool left = !blocked && x < {W} / 2;
+pcx = left ? PP : {W} - PW - PP;
+if (left || pcx >= fmn) {{ tx = pcx; md = 6; return; }}
+nxt = nw + 30000;
+}}
+if (lvl == 0 && bar && bf > PW + 10 && x > bx - 8 && x < bx + bf && rnd(0, 1) < 0.2f) {{
+jumpTo(clampf(x + (rand() % 2 ? 6 : -6), bx + 1, bx + bf - PW - 2), by - 6, 1, false); return; }}
+if (lvl == 1 && rnd(0, 1) < 0.6f) {{
+float t = freeSpot(clampf(x + (rand() % 2 ? 10 : -10), 0, {W} - PW));
+if (t >= 0) {{ jumpTo(t, FY, 0, false); return; }}
+}}
+if (lvl == 0 && rnd(0, 1) < 0.15f) {{ md = 8; lt = 2.6f; fr = 0; return; }}
+float lo = lvl ? bx : fmn, hi = lvl ? bx + bf - PW : {W} - PW, t = -1;
+for (int k = 0; k < 12; k++) {{ float c = rnd(lo, hi); if (fabsf(c - x) >= 8 && (lvl || floorOk(c))) {{ t = c; break; }} }}
+if (t < 0) {{ idle(2.0f, 5.0f); return; }}
+tx = t; md = 0;
+}};
+// Auf dem Balken: nur auf dem gefüllten Teil, sonst herunter
+if (lvl == 1 && md != 2 && md != 3) {{
+if (!bar || moved || bf < PW + 3) {{
+float t = freeSpot(std::max(x + 8, fmn));
+if (t < 0) t = clampf(x + 8, 0, {W} - PW);
+jumpTo(t, FY, 0, true);
+}} else {{
+y = by - 6;
+if (x + PW > bx + bf) {{ x = bx + bf - PW; if (md != 0) {{ tx = clampf(x - rnd(6, 14), bx, bx + bf - PW); md = 0; }} }}
+if (x < bx) x = bx;
+if (md == 0) tx = clampf(tx, bx, bx + bf - PW);
+}}
+}}
+// Am Boden: der gefüllte Teil kommt näher -> hinaufspringen oder ausweichen
+if (lvl == 0 && blocked && md != 2 && md != 3 && x < fmn + 2) {{
+if (bf >= PW + 4) jumpTo(clampf(x, bx, bx + bf - PW), by - 6, 1, true);
+else if (x < fmn) {{
+x = std::min(fmn, (float) ({W} - PW));
+if (md != 0 && md != 6) {{ tx = std::min((float) ({W} - PW), fmn + rnd(4, 10)); md = 0; }}
+}}
+}}
+if (lvl == 0 && blocked && (md == 0 || md == 6) && tx < fmn) tx = std::min(fmn, (float) ({W} - PW));
+if (party && lvl == 0 && (md == 0 || md == 1 || md == 8)) {{ md = 5; pt = 0.7f; pf = 0; hop = 0; hv = 0; }}
+nb -= dt;
+if (nb <= 0) {{ bl = 0.15f; nb = rnd(2.5f, 6.0f); }}
+if (bl > 0) bl -= dt;
+if (md == 0 || md == 6) {{
+float d = tx - x; dir = d >= 0 ? 1 : -1;
+// Häufchen im Weg -> mit Abstand drüberspringen (oder stehen bleiben, wenn dahinter kein Platz ist)
+if (lvl == 0 && ppx >= 0 && ((dir > 0 && x < ppx && x + PW + GAP >= ppx && tx > ppx - PW - GAP) ||
+                             (dir < 0 && x > ppx && x <= ppx + PP + GAP && tx < ppx + PP + GAP))) {{
+float t = dir > 0 ? ppx + PP + GAP : ppx - PW - GAP;
+if (floorOk(t)) jumpTo(t, FY, 0, false); else idle(1.5f, 3.0f);
+}} else {{
+float want = std::max(0.8f, std::min(7.0f, fabsf(d) * 1.5f));
+vx += (want - vx) * std::min(1.0f, 3.0f * dt);
+float m = dir * vx * dt; x += m; dist += fabsf(m);
+if (dist > 2.2f) {{ dist = 0; fr ^= 1; }}
+if ((dir > 0 && x >= tx) || (dir < 0 && x <= tx)) {{
+x = tx;
+if (md == 6) {{ md = 7; sq = 0; vx = 0; fr = 0; dir = pcx < {W} / 2 ? 1 : -1; }}
+else idle(3.0f, 9.0f);
+}}
+}}
+}} else if (md == 1) {{
+wt -= dt; lk -= dt;
+if (lk <= 0) {{ dir = -dir; lk = rnd(1.5f, 4.0f); }}
+if (wt <= 0) pick();
+}} else if (md == 2) {{
+cr -= dt; if (cr <= 0) {{ md = 3; jp = 0; }}
+}} else if (md == 3) {{
+jp += dt / 0.65f; float p = std::min(1.0f, jp), e = p < 0.5f ? 2 * p * p : 1 - (2 - 2 * p) * (2 - 2 * p) / 2;
+if (jto == 1 && bar) jy1 = by - 6;
+x = jx0 + (jx1 - jx0) * e; y = jy0 + (jy1 - jy0) * p - 36 * p * (1 - p); fr = 1;
+if (p >= 1) {{ x = jx1; y = jy1; lvl = jto; md = 4; cr = 0.15f; fr = 0; }}
+}} else if (md == 4) {{
+cr -= dt; if (cr <= 0) idle(1.5f, 4.0f);
+}} else if (md == 5) {{
+if (!party) {{ hop = 0; idle(2.0f, 5.0f); }}
+else {{
+pt += dt; pf += dt;
+if (hop >= 0 && hv == 0 && pt > 0.7f) {{ hv = -22; pt = 0; }}
+hv += 60 * dt; hop += hv * dt; if (hop > 0) {{ hop = 0; hv = 0; }}
+if (pf > 1.3f) {{ dir = -dir; pf = 0; }}
+}}
+}} else if (md == 7) {{
+sq += dt;
+if (sq >= 1.6f) {{
+ppx = dir > 0 ? x - PP : x + PW; pp0 = nw;
+nxt = nw + (uint32_t) (rnd(240, 360) * 1000);
+tx = dir > 0 ? std::min((float) ({W} - PW), x + rnd(14, 24)) : std::max(fmn, x - rnd(14, 24));
+md = 0;
+}}
+}} else if (md == 8) {{
+lt -= dt; if (lt <= 0) idle(1.5f, 4.0f);
+}}
+if (lvl == 0 && md != 3) y = FY;
+// ---- Zeichnen
+int px0 = (int) lroundf(x);
+// Häufchen: erscheint beim Machen Reihe für Reihe, dampft ab und zu, blinkt in den letzten 3 s
+int poopX = md == 7 ? (dir > 0 ? px0 - PP : px0 + PW) : (int) lroundf(ppx);
+int shown = md == 7 ? std::min(3, (int) (sq / 0.45f)) : (ppx >= 0 ? 3 : 0);
+uint32_t age = nw - pp0;
+if (shown > 0 && (md == 7 || age < {PET_POOP_MS - 3000}u || (nw / 200u) % 2u == 0u)) {{
+for (int r = 3 - shown; r < 3; r++) for (int k = 0; k < PP; k++) {{
+char ch = POO[r][k]; if (ch == '.') continue;
+FR(poopX + k, {H} - 3 + r, 1, 1, ch == 'Y' ? Color(150, 96, 48) : Color(105, 62, 28));
+}}
+if (md != 7) {{ int ph = (int) ((age / 160u) % 10u); if (ph < 6) FR(poopX + 1 + (int) ((age / 1600u) % 2u), {H} - 4 - (ph >> 1), 1, 1, Color(90, 90, 90)); }}
+}}
+int hp = md == 5 ? (int) lroundf(hop) : 0;
+int sqz = (md == 2 || md == 4) && lvl == 1 ? 1 : 0;
+int py0 = std::min({H} - 6, (int) lroundf(y) + sqz + hp);
+const char* const* SP = md == 8 ? PSF : (fr ? PSB : PSA);
+bool flip = md == 8 ? false : dir < 0;
+for (int r = 0; r < 6; r++) for (int k = 0; k < PW; k++) {{
+char ch = SP[r][k]; if (ch == '.') continue;
+if (ch == 'E' && bl > 0) ch = 'X';
+Color c(0, 0, 0); switch (ch) {{ {cols}default: break; }}
+FR(px0 + (flip ? PW - 1 - k : k), py0 + r, 1, 1, c);
+}}
+if (md == 8 && (lt > 0.4f || (nw / 120u) % 2u == 0u)) {{
+static const char* const MINI[3] = {{"X.X", "XXX", ".X."}};
+int rise = std::min(3, (int) ((2.6f - lt) * 2));
+for (int r = 0; r < 3; r++) for (int k = 0; k < 3; k++) if (MINI[r][k] == 'X') FR(px0 + PW - 3 + k, py0 - 4 - rise + r, 1, 1, Color(237, 147, 177));
+}}
+if (md == 5) {{
+static const char* const HRT[4] = {{".X.X.", "XXXXX", ".XXX.", "..X.."}};
+if ((nw / 250u) % 3u != 0u) for (int r = 0; r < 4; r++) for (int k = 0; k < 5; k++) if (HRT[r][k] == 'X') FR(px0 + 2 + k, FY - 8 + hp + r, 1, 1, Color(237, 147, 177));
+static const Color CF[3] = {{Color(250, 199, 117), Color(133, 183, 235), Color(151, 196, 89)}};
+for (int k = 0; k < 3; k++) FR(px0 - 5 + rand() % 20, FY - 16 + rand() % 12, 1, 1, CF[k]);
+}}
+}}
+"""
+
+
 def generate(cfg: dict, units: dict | None = None, secrets_inline: bool = False) -> str:
     units = units or {}
     s = cfg["settings"]
@@ -2213,6 +2454,13 @@ def generate(cfg: dict, units: dict | None = None, secrets_inline: bool = False)
     timers_cpp = (TIMER_HELPERS if cx.timers or cx.medias else "") + "".join(timer_step_cpp(*t) for t in cx.timers)
     timers_cpp += "".join(chart_step_cpp(*c) for c in cx.charts)
     timers_cpp += "".join(media_step_cpp(*m) for m in cx.medias)
+    timers_cpp += "".join(cx.ext_steps.values())  # 3.9: Erweiterungen
+    for n, p in enumerate(pages):                    # 3.9: Erweiterungen bestimmen selbst, wann ihre Seite sichtbar ist
+        vis = EXT_VISIBLE.get(p["type"])
+        if vis:
+            expr = vis(p, pids[n], __import__(__name__))
+            if expr:
+                conds_cpp.append(f"ok[{n}] = ok[{n}] && ({expr});\n")
     # Timer-Seiten: nur sichtbar, solange der Timer läuft (+ kurz „FERTIG“)
     for n, p in enumerate(pages):
         o = p.get("options") or {}
@@ -2445,7 +2693,10 @@ globals:
   - id: {c}_n
     type: int
     initial_value: '0'
-""" for c, _secs, _e in cx.charts))
+""" for c, _secs, _e in cx.charts) + "".join(f"""  - id: {gid}
+    type: {typ}
+    initial_value: '{ini}'
+""" + ("    restore_value: true\n" if keep else "") for gid, (typ, ini, keep) in cx.ext_globals.items()))
 
     # ---- Rotation: Seiten, die nebeneinander passen, laufen zusammen; feste Seiten bleiben stehen
     sticky = ", ".join("false" for p in pages)
@@ -2592,7 +2843,7 @@ id(vis_mask) = m;
     # ---- Anzeige: alle sichtbaren Seiten zeichnen, dann Helligkeit nach Strombudget setzen
     an = anim_cfg(s)
     sc_on = any_scroll(pages)
-    render = prelude_for(cx.lang) + (MEDIA_CPP if cx.medias else "") + f"GX0 = 0; GY0 = 0; GX1 = {g.W}; GY1 = {g.H};\n" + "\n".join(page_fns) + f"""
+    render = prelude_for(cx.lang) + (MEDIA_CPP if cx.medias else "") + "".join(cx.ext_render.values()) + f"GX0 = 0; GY0 = 0; GX1 = {g.W}; GY1 = {g.H};\n" + "\n".join(page_fns) + f"""
 auto draw_mask = [&](uint32_t mask) {{
 {chr(10).join(draws)}
 }};
@@ -2600,6 +2851,7 @@ if (id(ota_st) != 0) {{
 {ota_screen_cpp(g.W, g.H)}
 }} else {{
 {transition_cpp(an, g.W, g.H)}
+{pet_cpp(s, pages, pids, cx, g.W, g.H)}
 }}
 // Strombegrenzung: Farbsumme -> geschätzter Strom -> höchste sichere Helligkeit
 const double I_PX = {pw['i_px']!r};
@@ -2635,7 +2887,8 @@ if (hw_b != applied) {{ applied = hw_b; id(matrix).set_brightness(hw_b); }}
     smooth = an["style"] != "none"
     # Animationen: 30 Bilder/s (bei hoher Last weniger), zweiter Bildpuffer gegen Flackern, wo der Speicher reicht
     dbl = "    double_buffer: true\n" if plan["double"] else ""
-    interval = plan["interval"] if smooth or not sc_on else min(plan["interval"], 50 if total <= 8192 else 66)
+    # Laufschrift oder Haustier ohne Seitenwechsel-Animation: trotzdem flüssig zeichnen
+    interval = plan["interval"] if smooth or not (sc_on or pet_cfg(s)["on"]) else min(plan["interval"], 50 if total <= 8192 else 66)
     out.append(f"""display:
   - platform: hub75
     id: matrix

@@ -1,0 +1,21 @@
+{
+  "id": "stoppuhr",
+  "type": "stopwatch",
+  "name": "Stoppuhr",
+  "version": 1,
+  "duration": 20,
+  "options": {
+    "entity": "",
+    "states": "on",
+    "title": "",
+    "icon": "",
+    "icon_color": "#0a84ff",
+    "color": "#ffffff",
+    "accent": "#ff9f0a",
+    "only_active": false,
+    "scale": 0,
+    "icon_scale": 0,
+    "valign": 1,
+    "halign": 1
+  }
+}

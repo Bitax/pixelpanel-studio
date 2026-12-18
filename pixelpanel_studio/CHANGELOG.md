@@ -1,5 +1,15 @@
 # Changelog
 
+## 3.9 – extensions
+
+- **New: stopwatch** – counts how long an entity has been on, open or active, and keeps the right time after a panel restart
+- **New: pet** – a pixel cat or pixel dog walks along the bottom of the panel, now and then jumps onto the filled part of the bar, sometimes looks at you with a heart and celebrates when a timer ends (Overview → Pet, can be hidden per page)
+- **New: word clock** – shows the time in glowing words (“IT IS TWENTY PAST THREE”), with minute dots, a matching grid for 1 to 4 panels, in German or English depending on the panel language
+- **New: Stream status** – shows which Twitch channels are live right now, with viewers and stream time (two-line list or split, smooth scrolling, “LIVE!” when a stream starts)
+- **New: life counter** – how old your family is exactly (years, months, weeks, days, with time of birth also hours and minutes) as a family photo with your own pixel figures; styles family photo, spotlight, portrait card and compact list; on birthdays a crown, party hats, cake and confetti
+- **New:** groundwork for extensions – new page types can come as their own folder; pages of a missing extension rest and come back later
+- **Fix:** if the panel runs a different version, “Apply & send to panel” always flashes the firmware; the notice has its own button
+
 ## 3.8 – music in the foreground
 
 - **New:** “Show only the media player” – while music plays, all other pages pause; running timers take turns with the music, a timer with “Show only this timer” comes first

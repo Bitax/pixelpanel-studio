@@ -1,0 +1,30 @@
+{
+  "id": "lebensanzeige",
+  "type": "lebensanzeige",
+  "name": "Lebensanzeige",
+  "version": 1,
+  "duration": 20,
+  "scroll": false,
+  "options": {
+    "style": "foto",
+    "people": [
+      { "name": "Papa", "date": "1983-05-21", "time": "03:50", "fig": "erwachsen", "size": "0", "row": "auto", "hair": "kurz", "low": "hose",
+        "glasses": false, "beard": false, "cane": false, "c_skin": "#f0b482", "c_hair": "#5a3720", "c_top": "#2878dc", "c_low": "#323c5a", "accent": "#5aa0ff" },
+      { "name": "Mama", "date": "1986-11-09", "time": "22:15", "fig": "erwachsen", "size": "-2", "row": "auto", "hair": "lang", "low": "hose",
+        "glasses": false, "beard": false, "cane": false, "c_skin": "#f0b482", "c_hair": "#c88228", "c_top": "#e63c50", "c_low": "#32326e", "accent": "#ff6e78" },
+      { "name": "Sohn", "date": "2014-02-27", "time": "09:40", "fig": "kind", "size": "0", "row": "auto", "hair": "kurz", "low": "hose",
+        "glasses": false, "beard": false, "cane": false, "c_skin": "#f0b482", "c_hair": "#462814", "c_top": "#28be78", "c_low": "#283c78", "accent": "#50e6a0" },
+      { "name": "Tochter", "date": "2019-07-03", "time": "", "fig": "kind", "size": "-3", "row": "auto", "hair": "zoepfe", "low": "rock",
+        "glasses": false, "beard": false, "cane": false, "c_skin": "#f0b482", "c_hair": "#e6be3c", "c_top": "#f078c8", "c_low": "#963ca0", "accent": "#ff96e6" }
+    ],
+    "show_time": true,
+    "wechsel": "6",
+    "heart": true,
+    "color": "#ffffff",
+    "color2": "#aaaab4",
+    "party": true,
+    "bday_mode": "normal",
+    "bday_every": "10",
+    "only_bday": false
+  }
+}
